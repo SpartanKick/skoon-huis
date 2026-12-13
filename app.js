@@ -147,11 +147,19 @@ function instances(){
     if(t.freq==='daily'){
       out.push(mk(iso(TODAY),TODAY,false));
     }else if(t.freq==='weekly'){
-      var wd=(t.weekday||6)-1, mon=mondayOf(TODAY), pmon=addDays(mon,-7);
-      var due=addDays(mon,wd); if(created&&due<created) due=created;
-      out.push(mk('w'+iso(mon),due,false));
-      var pdue=addDays(pmon,wd);
-      if(created&&created<=pdue){var pi=mk('w'+iso(pmon),pdue,true); if(!isDone(pi)) out.push(pi)}
+      var wds=weekdaysOf(t), mon=mondayOf(TODAY), pmon=addDays(mon,-7);
+      if(wds.length===1){
+        var wd=wds[0]-1;
+        var due=addDays(mon,wd); if(created&&due<created) due=created;
+        out.push(mk('w'+iso(mon),due,false));
+        var pdue=addDays(pmon,wd);
+        if(created&&created<=pdue){var pi=mk('w'+iso(pmon),pdue,true); if(!isDone(pi)) out.push(pi)}
+      }else{
+        wds.forEach(function(d){
+          var dd=addDays(mon,d-1); if(created&&dd<created) return;
+          out.push(mk('w'+iso(mon)+'d'+d,dd,false));
+        });
+      }
     }else{
       var y=TODAY.getFullYear(), m=TODAY.getMonth(), md=t.monthDay||1;
       var dim=new Date(y,m+1,0).getDate();
@@ -174,9 +182,10 @@ function dueText(i){
   if(diff===1) return {t:'Tomorrow',c:''};
   return {t:fmtDay(i.due),c:''};
 }
+function weekdaysOf(t){return (t.weekdays&&t.weekdays.length?t.weekdays:[t.weekday||6]).slice().sort(function(a,b){return a-b})}
 function scheduleText(t){
   if(t.freq==='daily') return 'Every day';
-  if(t.freq==='weekly') return 'Every '+WEEKDAYS[(t.weekday||6)-1];
+  if(t.freq==='weekly'){var wd=weekdaysOf(t); return 'Every '+(wd.length===1?WEEKDAYS[wd[0]-1]:wd.map(function(d){return WEEKDAYS[d-1].slice(0,3)}).join(', '))}
   return 'On the '+ord(t.monthDay||1)+' of the month';
 }
 
@@ -320,15 +329,42 @@ function taskSheet(t,presetRoom){
   var title=h('input',{id:'t-title',type:'text',maxlength:90,value:t?t.title:'',placeholder:'e.g. Mop the floor',required:true});
   var roomSel=h('select',{id:'t-room'},h('option',{value:'',text:'Whole house'}),S.rooms.map(function(r){return h('option',{value:r.id,text:r.name})}));
   roomSel.value=t?(t.roomId||''):(presetRoom||'');
+  var selFurn=t&&t.furniture?t.furniture.slice():[];
+  var furnBox=h('div',{class:'field'});
+  function renderFurn(){
+    var r=room(roomSel.value); furnBox.replaceChildren();
+    if(!r){furnBox.hidden=true;return}
+    furnBox.hidden=false;
+    var all=(r.furniture||[]).slice(); selFurn.forEach(function(x){if(all.indexOf(x)<0) all.push(x)});
+    furnBox.append(h('span',{text:'Which furniture? (optional)'}));
+    if(!all.length){furnBox.append(h('span',{class:'hint',text:'This room has no furniture listed yet. Add some under Rooms.'}));return}
+    furnBox.append(h('div',{class:'suggs'},all.map(function(f){
+      var b=h('button',{type:'button',class:'chip-pick','aria-pressed':selFurn.indexOf(f)>-1?'true':'false',onclick:function(){
+        var k=selFurn.indexOf(f); if(k>-1) selFurn.splice(k,1); else selFurn.push(f);
+        b.setAttribute('aria-pressed',selFurn.indexOf(f)>-1?'true':'false');
+      },text:f});
+      return b;
+    })));
+  }
+  roomSel.addEventListener('change',function(){selFurn=[];renderFurn()});
   var freq=t?t.freq:'weekly';
   var seg=h('div',{class:'seg'},[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']].map(function(o){
     return h('label',{},h('input',{type:'radio',name:'t-freq',value:o[0],checked:o[0]===freq,onchange:function(){freq=o[0];sync()}}),h('span',{text:o[1]}));
   }));
-  var wd=h('select',{id:'t-wd'},WEEKDAYS.map(function(d,i){return h('option',{value:String(i+1),text:d})}));
-  wd.value=String(t&&t.weekday||6);
+  var days=t?weekdaysOf(t):[6];
+  var dayBtns=h('div',{class:'daypick',role:'group','aria-label':'Days of the week'},WEEKDAYS.map(function(d,i){
+    var n=i+1;
+    var b=h('button',{type:'button','aria-pressed':days.indexOf(n)>-1?'true':'false','aria-label':d,onclick:function(){
+      var k=days.indexOf(n);
+      if(k>-1){if(days.length>1) days.splice(k,1)}else days.push(n);
+      b.setAttribute('aria-pressed',days.indexOf(n)>-1?'true':'false');
+    },text:d.slice(0,3)});
+    return b;
+  }));
+  var wd=h('div',{class:'field'},h('span',{text:'On which days?'}),dayBtns,h('span',{class:'hint',text:'Tap more than one to repeat it on several days.'}));
   var md=h('select',{id:'t-md'},Array.from({length:31},function(_,i){return h('option',{value:String(i+1),text:ord(i+1)})}));
   md.value=String(t&&t.monthDay||1);
-  var wdF=field('On which day?',wd), mdF=field('On which day of the month?',md,'Short months use their last day instead.');
+  var wdF=wd, mdF=field('On which day of the month?',md,'Short months use their last day instead.');
   function sync(){wdF.hidden=freq!=='weekly';mdF.hidden=freq!=='monthly'}
   var who=h('select',{id:'t-who'},h('option',{value:'',text:'Anyone'}),S.people.map(function(p){return h('option',{value:p.id,text:p.name})}));
   who.value=t&&person(t.assignee)?t.assignee:'';
@@ -337,11 +373,11 @@ function taskSheet(t,presetRoom){
   var mins=h('input',{id:'t-min',type:'number',min:'0',max:600,step:'5',inputmode:'numeric',value:t&&t.minutes?String(t.minutes):'',placeholder:'15'});
   var form=h('form',{class:'stack',onsubmit:async function(e){
     e.preventDefault(); var n=title.value.trim(); if(!n) return;
-    var data={title:n,roomId:roomSel.value,freq:freq,weekday:Number(wd.value),monthDay:Number(md.value),assignee:who.value,notes:tnotes.value.trim(),supplies:sup.value.split(',').map(function(x){return x.trim()}).filter(Boolean).slice(0,12),minutes:Math.max(0,Math.min(600,Number(mins.value)||0))};
+    var data={title:n,roomId:roomSel.value,freq:freq,weekday:days.slice().sort(function(a,b){return a-b})[0],weekdays:days.slice().sort(function(a,b){return a-b}),furniture:roomSel.value?selFurn.slice():[],monthDay:Number(md.value),assignee:who.value,notes:tnotes.value.trim(),supplies:sup.value.split(',').map(function(x){return x.trim()}).filter(Boolean).slice(0,12),minutes:Math.max(0,Math.min(600,Number(mins.value)||0))};
     var ok=await save(function(){return t?db.doc('tasks/'+t.id).update(data):db.collection('tasks').add(Object.assign({created:iso(TODAY),ts:Date.now()},data))});
     if(ok) closeSheet();
   }},
-    field('Task',title),field('Room',roomSel),
+    field('Task',title),field('Room',roomSel),furnBox,
     h('fieldset',{class:'field'},h('legend',{text:'How often?'}),seg),
     wdF,mdF,
     field('Usually done by',who),
@@ -354,7 +390,7 @@ function taskSheet(t,presetRoom){
       }):null,
       h('button',{class:'btn ghost',type:'button',onclick:closeSheet,text:'Cancel'}),
       h('button',{class:'btn primary',type:'submit',text:'Save'})));
-  sync();
+  sync(); renderFurn();
   openSheet(t?'Edit task':'New task',form);
 }
 
@@ -371,9 +407,10 @@ function detailSheet(inst){
   var dl=h('dl',{class:'details'},
     kv('Status',status),
     kv('Room',r?r.name:'Whole house'),
+    kv('Furniture',t.furniture&&t.furniture.length?h('div',{class:'furn'},t.furniture.map(function(x){return h('span',{text:x})})):null),
     kv('Flooring',r&&r.floor?r.floor:null),
     kv('Care tip',fi?fi.hint:null),
-    kv('Furniture',r&&r.furniture&&r.furniture.length?h('div',{class:'furn'},r.furniture.map(function(x){return h('span',{text:x})})):null),
+    kv('In the room',r&&r.furniture&&r.furniture.length?h('div',{class:'furn'},r.furniture.map(function(x){var c=S.tasks.filter(function(t){return t.roomId===r.id&&(t.furniture||[]).indexOf(x)>-1}).length;return h('span',{text:x+(c?' \u00b7 '+c:'')})})):null),
     kv('Room notes',r&&r.notes?r.notes:null),
     kv('How to',t.notes||null),
     kv('Needs',t.supplies&&t.supplies.length?h('div',{class:'suggs'},t.supplies.map(function(n){
@@ -437,6 +474,7 @@ function taskRow(inst){
   var meta=h('div',{class:'meta'},
     h('span',{class:'tag '+t.freq,text:t.freq==='daily'?'Daily':t.freq==='weekly'?'Weekly':'Monthly'}),
     roomLabel(r),
+    (t.furniture&&t.furniture.length)?h('span',{class:'ftag',text:t.furniture.join(', ')}):null,
     done?null:h('span',{class:d.c,text:d.t}),
     t.minutes?h('span',{text:t.minutes+' min'}):null);
   if(done){
@@ -580,7 +618,7 @@ function viewRooms(){
     var todo=openNow.filter(function(i){return i.task.roomId===r.id}).length;
     var inner=[h('h3',{class:'rm'},h('i',{class:'rdot lg',style:'background:'+roomColor(r.id)}),r.name),
       r.floor?h('div',{class:'floor'},h('b',{text:r.floor}),fi?h('span',{text:fi.hint}):null):h('div',{class:'sub',text:'Flooring not set'}),
-      (r.furniture&&r.furniture.length)?h('div',{class:'furn'},r.furniture.map(function(x){return h('span',{text:x})})):h('div',{class:'sub',text:'No furniture listed'}),
+      (r.furniture&&r.furniture.length)?h('div',{class:'furn'},r.furniture.map(function(x){var c=S.tasks.filter(function(t){return t.roomId===r.id&&(t.furniture||[]).indexOf(x)>-1}).length;return h('span',{text:x+(c?' \u00b7 '+c:'')})})):h('div',{class:'sub',text:'No furniture listed'}),
       r.notes?h('div',{class:'sub',text:r.notes}):null,
       h('div',{class:'cardfoot'},h('span',{text:n+(n===1?' task':' tasks')}),n?h('span',{class:'pill'+(todo?'':' ok'),text:todo?todo+' to do':'All clear'}):null,adm?h('span',{text:'Tap to edit'}):null)];
     ap(grid,adm?h('button',{class:'card',type:'button',onclick:function(){roomSheet(r)},'aria-label':'Edit '+r.name},inner):h('div',{class:'card'},inner));
@@ -636,7 +674,7 @@ function manTasks(){
   if(S.tasks.length>6) ap(root,q);
   [['daily','Every day'],['weekly','Every week'],['monthly','Every month']].forEach(function(g){
     var ts=S.tasks.filter(function(t){return t.freq===g[0]}).sort(function(a,b){
-      if(g[0]==='weekly') return (a.weekday||6)-(b.weekday||6)||a.title.localeCompare(b.title);
+      if(g[0]==='weekly') return weekdaysOf(a)[0]-weekdaysOf(b)[0]||a.title.localeCompare(b.title);
       if(g[0]==='monthly') return (a.monthDay||1)-(b.monthDay||1)||a.title.localeCompare(b.title);
       return a.title.localeCompare(b.title);
     });
@@ -644,10 +682,10 @@ function manTasks(){
     ap(root,h('section',{class:'group'},h('h3',{},g[1],h('span',{class:'n',text:String(ts.length)})),
       h('div',{class:'list'},ts.map(function(t){
         var r=room(t.roomId), p=person(t.assignee);
-        return h('button',{class:'trow',type:'button','data-s':(t.title+' '+(r?r.name:'whole house')+' '+(p?p.name:'')).toLowerCase(),onclick:function(){taskSheet(t)}},
+        return h('button',{class:'trow',type:'button','data-s':(t.title+' '+(r?r.name:'whole house')+' '+(p?p.name:'')+' '+(t.furniture||[]).join(' ')).toLowerCase(),onclick:function(){taskSheet(t)}},
           h('div',{class:'title',text:t.title}),
           p?h('span',{class:'who-btn',style:'pointer-events:none'},avatar(p),p.name):h('span',{class:'mins',text:'Anyone'}),
-          h('div',{class:'meta'},roomLabel(r),h('span',{text:scheduleText(t)}),t.minutes?h('span',{text:t.minutes+' min'}):null));
+          h('div',{class:'meta'},roomLabel(r),(t.furniture&&t.furniture.length)?h('span',{class:'ftag',text:t.furniture.join(', ')}):null,h('span',{text:scheduleText(t)}),t.minutes?h('span',{text:t.minutes+' min'}):null));
       }))));
   });
   return root;
@@ -655,7 +693,7 @@ function manTasks(){
 function weeklyMinutes(pid){
   return S.tasks.reduce(function(a,t){
     if(t.assignee!==pid||!t.minutes) return a;
-    return a+t.minutes*(t.freq==='daily'?7:t.freq==='weekly'?1:7/30.4);
+    return a+t.minutes*(t.freq==='daily'?7:t.freq==='weekly'?weekdaysOf(t).length:7/30.4);
   },0);
 }
 function manPeople(){
@@ -779,7 +817,7 @@ function todayListText(){
     out.push((k?room(k).name:'Whole house').toUpperCase());
     by[k].sort(function(a,b){return a.due-b.due}).forEach(function(i){
       var ap=person(assigneeOf(i));
-      out.push('\u2610 '+i.task.title+minText(i.task)+(i.due<TODAY?' \u2013 overdue':'')+(ap?' \u2013 '+ap.name:''));
+      out.push('\u2610 '+i.task.title+((i.task.furniture&&i.task.furniture.length)?' ('+i.task.furniture.join(', ')+')':'')+minText(i.task)+(i.due<TODAY?' \u2013 overdue':'')+(ap?' \u2013 '+ap.name:''));
     });
     out.push('');
   });
@@ -789,7 +827,7 @@ function rotaListText(){
   var out=['Skoon Huis \u00b7 Cleaning rota',''];
   [['daily','EVERY DAY'],['weekly','EVERY WEEK'],['monthly','EVERY MONTH']].forEach(function(g){
     var ts=S.tasks.filter(function(t){return t.freq===g[0]}).sort(function(a,b){
-      if(g[0]==='weekly') return (a.weekday||6)-(b.weekday||6)||a.title.localeCompare(b.title);
+      if(g[0]==='weekly') return weekdaysOf(a)[0]-weekdaysOf(b)[0]||a.title.localeCompare(b.title);
       if(g[0]==='monthly') return (a.monthDay||1)-(b.monthDay||1)||a.title.localeCompare(b.title);
       return a.title.localeCompare(b.title);
     });
@@ -797,8 +835,8 @@ function rotaListText(){
     out.push(g[1]);
     ts.forEach(function(t){
       var r=room(t.roomId), p=person(t.assignee);
-      var when=g[0]==='weekly'?WEEKDAYS[(t.weekday||6)-1].slice(0,3)+' \u00b7 ':g[0]==='monthly'?ord(t.monthDay||1)+' \u00b7 ':'';
-      out.push('\u2022 '+when+t.title+' \u2013 '+(r?r.name:'Whole house')+minText(t)+(p?' \u2013 '+p.name:''));
+      var when=g[0]==='weekly'?weekdaysOf(t).map(function(d){return WEEKDAYS[d-1].slice(0,3)}).join('/')+' \u00b7 ':g[0]==='monthly'?ord(t.monthDay||1)+' \u00b7 ':'';
+      out.push('\u2022 '+when+t.title+' \u2013 '+(r?r.name:'Whole house')+((t.furniture&&t.furniture.length)?' ('+t.furniture.join(', ')+')':'')+minText(t)+(p?' \u2013 '+p.name:''));
     });
     out.push('');
   });
@@ -913,17 +951,17 @@ async function loadExample(){
       R[rooms[i][0]]=ref.id;
     }
     var T=[
-      ['Wash the dishes','Kitchen','daily',0,0,15],['Wipe counters and hob','Kitchen','daily',0,0,5],['Sweep the kitchen floor','Kitchen','daily',0,0,5],
+      ['Wash the dishes','Kitchen','daily',0,0,15],['Wipe counters and hob','Kitchen','daily',0,0,5,[],['Granite counters','Gas hob']],['Sweep the kitchen floor','Kitchen','daily',0,0,5],
       ['Make the beds','Main bedroom','daily',0,0,5],['Wipe the basin and taps','Bathroom','daily',0,0,3],
-      ['Mop kitchen and bathroom floors','Kitchen','weekly',6,0,25,['Floor cleaner','Mop heads']],['Vacuum the living room','Living room','weekly',6,0,20],
+      ['Mop kitchen and bathroom floors','Kitchen','weekly',6,0,25,['Floor cleaner','Mop heads']],['Vacuum the living room','Living room','weekly',6,0,20,[],['Wool rug']],
       ['Clean the toilet and shower','Bathroom','weekly',5,0,25,['Toilet cleaner','Shower spray']],['Change the bed linen','Main bedroom','weekly',7,0,15],
-      ['Dust the furniture','Living room','weekly',3,0,15],['Vacuum the carpet','Main bedroom','weekly',7,0,15],
+      ['Dust the furniture','Living room','weekly',3,0,15,[],['TV unit','Glass coffee table'],[3,6]],['Vacuum the carpet','Main bedroom','weekly',7,0,15],
       ['Clean the oven','Kitchen','monthly',0,1,30,['Oven cleaner','Rubber gloves']],['Wipe fridge shelves','Kitchen','monthly',0,28,20],
-      ['Wash the windows','','monthly',0,15,45,['Glass cleaner','Squeegee']],['Wipe skirting boards','','monthly',0,10,30],['Clean under the couch','Living room','monthly',0,20,15]
+      ['Wash the windows','','monthly',0,15,45,['Glass cleaner','Squeegee']],['Wipe skirting boards','','monthly',0,10,30],['Clean under the couch','Living room','monthly',0,20,15,[],['Fabric couch']]
     ];
     for(var j=0;j<T.length;j++){
       var t=T[j];
-      await db.collection('tasks').add({title:t[0],roomId:t[1]?R[t[1]]:'',freq:t[2],weekday:t[3]||6,monthDay:t[4]||1,assignee:'',minutes:t[5],supplies:t[6]||[],created:iso(TODAY),ts:Date.now()+j});
+      await db.collection('tasks').add({title:t[0],roomId:t[1]?R[t[1]]:'',freq:t[2],weekday:t[3]||6,weekdays:t[8]||[t[3]||6],furniture:t[7]||[],monthDay:t[4]||1,assignee:'',minutes:t[5],supplies:t[6]||[],created:iso(TODAY),ts:Date.now()+j});
     }
   });
   if(ok) toast('Example house added. Change anything to match yours.');

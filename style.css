@@ -359,3 +359,11 @@ main>.stack:not(.today):not(.wide){max-width:760px;width:100%;margin-inline:auto
 .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media (max-width:380px){.two-col{grid-template-columns:minmax(0,1fr)}}
 .shoprow .title{padding-top:11px}
+
+/* ===== multi-day + furniture picks ===== */
+.daypick{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.daypick button{border:1.5px solid var(--line);background:var(--bg);border-radius:14px;min-height:46px;padding:0;font-weight:700;font-size:.82rem;color:var(--muted);transition:background .15s,color .15s,border-color .15s}
+.daypick button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.chip-pick{border:1.5px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 14px;min-height:40px;font-weight:600;font-size:.88rem}
+.chip-pick[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.ftag{background:var(--surface-2);border-radius:999px;padding:1px 9px;font-size:.76rem;font-weight:600;color:var(--ink)}
