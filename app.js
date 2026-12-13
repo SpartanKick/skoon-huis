@@ -41,6 +41,22 @@ function h(tag,props){
   after.forEach(function(a){e[a[0]]=a[1]});
   return e;
 }
+var ART='<svg viewBox="0 0 120 100" aria-hidden="true"><path class="a1" d="M30 46h60l-6 38a8 8 0 0 1-8 7H44a8 8 0 0 1-8-7z"/><path class="a2" d="M26 46h68"/><path class="a2" d="M38 46c0-14 10-22 22-22s22 8 22 22"/><circle class="a3" cx="32" cy="28" r="7"/><circle class="a3" cx="94" cy="22" r="5"/><circle class="a3" cx="80" cy="9" r="3.5"/><path class="a4" d="M60 54l3.2 7.3 7.3 3.2-7.3 3.2-3.2 7.3-3.2-7.3-7.3-3.2 7.3-3.2z"/></svg>';
+var THEME_ICONS={
+ auto:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>',
+ light:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>',
+ dark:'<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>'
+};
+function renderTheme(){
+  var b=$('#theme-btn'); if(!b) return;
+  var t=store('skoon.theme')||'auto';
+  b.innerHTML=THEME_ICONS[t]||THEME_ICONS.auto;
+  b.setAttribute('aria-label','Appearance: '+t+'. Tap to change');
+}
+function cycleTheme(){
+  var order=['auto','light','dark'], t=store('skoon.theme')||'auto', n=order[(order.indexOf(t)+1)%3];
+  store('skoon.theme',n); applyTheme(n); renderTheme(); toast('Appearance: '+({auto:'Automatic',light:'Light',dark:'Dark'})[n]);
+}
 function ap(e){for(var i=1;i<arguments.length;i++) append(e,arguments[i])}
 function append(e,c){
   if(c==null||c===false) return;
@@ -199,7 +215,7 @@ function setMe(id){me=id;store('skoon.me',id);S.adminUntil=0;render()}
 function viewWho(){
   var name=h('input',{id:'who-new',type:'text',maxlength:30,placeholder:'Your first name',autocomplete:'off'});
   var root=h('div',{class:'stack'},
-    h('div',{},h('h2',{style:'font-size:1.8rem',text:'Who is cleaning?'}),h('p',{class:'note',text:'Tap your name. This device will remember you.'})),
+    h('div',{class:'welcome'},h('div',{class:'art',html:ART}),h('h2',{style:'font-size:2rem',text:'Who is cleaning?'}),h('p',{class:'note',text:'Tap your name. This device will remember you.'})),
     S.people.length?h('div',{class:'whogrid'},S.people.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)}).map(function(p){
       return h('button',{type:'button',onclick:function(){setMe(p.id);closeSheet()}},avatar(p),h('span',{text:p.name}));
     })):null,
@@ -219,7 +235,7 @@ function meSheet(){
     unlocked()?h('button',{type:'button',onclick:function(){S.adminUntil=0;closeSheet();render()},html:'<span style="width:26px;text-align:center">🔒</span><span>Lock admin tools</span>'}):null);
   var cur=store('skoon.theme')||'auto';
   var theme=h('fieldset',{class:'field'},h('legend',{text:'Appearance'}),h('div',{class:'seg'},[['auto','Auto'],['light','Light'],['dark','Dark']].map(function(o){
-    return h('label',{},h('input',{type:'radio',name:'theme',value:o[0],checked:o[0]===cur,onchange:function(){store('skoon.theme',o[0]);applyTheme(o[0])}}),h('span',{text:o[1]}));
+    return h('label',{},h('input',{type:'radio',name:'theme',value:o[0],checked:o[0]===cur,onchange:function(){store('skoon.theme',o[0]);applyTheme(o[0]);renderTheme()}}),h('span',{text:o[1]}));
   })));
   openSheet(p.name,h('div',{class:'stack'},h('p',{class:'note',text:p.role==='admin'?'Admin. Rooms, tasks and people are under Manage.':'Member. You can tick off jobs and take over from others.'}),list,theme));
 }
@@ -390,6 +406,7 @@ async function writeMark(inst,fn){
 }
 function toggleDone(inst){
   if(isDone(inst)) return writeMark(inst,function(){return db.doc('marks/'+inst.key).delete()});
+  S.pop=inst.key; setTimeout(function(){if(S.pop===inst.key) S.pop=null},1300);
   if(navigator.vibrate){try{navigator.vibrate(12)}catch(e){}}
   return writeMark(inst,function(){return db.doc('marks/'+inst.key).set({taskId:inst.task.id,period:inst.period,status:'done',by:me,at:new Date().toISOString(),day:iso(TODAY)})}).then(function(ok){
     if(ok) toast('Done: '+inst.task.title,'Undo',function(){writeMark(inst,function(){return db.doc('marks/'+inst.key).delete()})});
@@ -428,7 +445,7 @@ function taskRow(inst){
     if(aid!==me) actions.append(h('button',{class:'take',type:'button',onclick:function(){assign(inst,me)},text:ap?'Take over':'I’ll do it'}));
   }
   return h('div',{class:'row'+(done?' done':'')},
-    h('button',{class:'check',type:'button','aria-pressed':done?'true':'false','aria-label':(done?'Mark not done: ':'Mark done: ')+t.title,onclick:function(){toggleDone(inst)}},h('span',{html:CHECK})),
+    h('button',{class:'check'+(S.pop===inst.key?' pop':''),type:'button','aria-pressed':done?'true':'false','aria-label':(done?'Mark not done: ':'Mark done: ')+t.title,onclick:function(){toggleDone(inst)}},h('span',{html:CHECK})),
     h('button',{class:'rowbody',type:'button','aria-label':'Open details: '+t.title,onclick:function(){detailSheet(inst)}},h('div',{class:'title',text:t.title}),meta),
     actions.childNodes.length?actions:null);
 }
@@ -467,7 +484,7 @@ function scopedInstances(){
   });
 }
 function viewToday(){
-  var root=h('div',{class:'stack'});
+  var root=h('div',{class:'stack today'});
   if(!S.tasks.length){ap(root,emptyHouse());return root}
   var scoped=scopedInstances();
   var due=scoped.filter(function(i){return i.due<=TODAY});
@@ -483,39 +500,53 @@ function viewToday(){
   var ring=h('div',{class:'ring','aria-hidden':'true',html:'<svg viewBox="0 0 64 64"><circle class="rt" cx="32" cy="32" r="27"/><circle class="rp" cx="32" cy="32" r="27" stroke-dasharray="'+circ.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 32 32)"/></svg>'});
   ring.append(h('span',{class:'rn',text:due.length&&left?pct+'%':'\u2713'}));
   ap(root,installHint());
-  ap(root,h('section',{class:'hero'},
+  ap(root,h('section',{class:'hero'+(due.length&&!left?' complete':'')},
+    h('i',{class:'bub b1','aria-hidden':'true'}),h('i',{class:'bub b2','aria-hidden':'true'}),h('i',{class:'bub b3','aria-hidden':'true'}),h('i',{class:'bub b4','aria-hidden':'true'}),
     h('div',{class:'hero-text'},
       h('div',{class:'date',text:TODAY.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}),
       h('h2',{class:'greet',text:greet+(p?', '+p.name:'')}),
       h('p',{class:'sub',text:!due.length?'Nothing due right now.':left?(doneN+' of '+due.length+' done'+(minsLeft?' \u00b7 about '+fmtMins(minsLeft)+' left':'')):'Everything due is done. Lekker.'})),
     ring));
   ap(root,scopeBar());
+  var lists=h('div',{class:'lists'});
   if(S.group==='room'){
     var byRoom={}, open=late.concat(now,soon);
     open.forEach(function(i){var k=room(i.task.roomId)?i.task.roomId:'';(byRoom[k]=byRoom[k]||[]).push(i)});
     Object.keys(byRoom).sort(function(a,b){
       if(!a) return 1; if(!b) return -1;
       var ra=room(a), rb=room(b); return (ra.ts||0)-(rb.ts||0)||ra.name.localeCompare(rb.name);
-    }).forEach(function(k){ap(root,group(roomLabel(k?room(k):null),byRoom[k]))});
-  }else ap(root,group('Overdue',late,'late'),group('Today',now),group('Coming up',soon));
-  if(!late.length&&!now.length&&!soon.length) ap(root,h('p',{class:'note',text:S.roomFilter?'Nothing to do in this room right now.':S.scope==='mine'?'Nothing for you right now. Switch to Everyone to see the whole house.':'Nothing left to do.'}));
-  if(done.length) ap(root,h('details',{class:'donebox'},h('summary',{text:'Done ('+done.length+')'}),h('div',{class:'list'},done.map(taskRow))));
+    }).forEach(function(k){ap(lists,group(roomLabel(k?room(k):null),byRoom[k]))});
+  }else ap(lists,group('Overdue',late,'late'),group('Today',now),group('Coming up',soon));
+  if(!late.length&&!now.length&&!soon.length) ap(lists,clearCard(S.roomFilter?'This room is sorted':S.scope==='mine'?'All caught up':'The house is done',S.roomFilter?'Nothing to do here right now.':S.scope==='mine'?'Nothing left for you. Switch to Everyone to see the rest.':'Nothing left to do. Lekker.'));
+  ap(root,lists);
   ap(root,weekCard());
   if(unlocked()) ap(root,h('button',{class:'fab',type:'button','aria-label':'Add task',onclick:function(){taskSheet(null)},html:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'}));
   return root;
+}
+function clearCard(msg,sub){return h('div',{class:'clearcard'},h('div',{class:'art',html:ART}),h('h3',{text:msg}),h('p',{text:sub}))}
+function weekStrip(){
+  var mon=mondayOf(TODAY), cnt={}, max=0, days=[];
+  S.marks.forEach(function(m){if(m.status==='done') cnt[m.day]=(cnt[m.day]||0)+1});
+  for(var i=0;i<7;i++){var d=addDays(mon,i), c=cnt[iso(d)]||0; if(c>max) max=c; days.push({d:d,c:c})}
+  var scale=Math.max(max,4);
+  return h('div',{class:'strip'},days.map(function(x){
+    var f=Math.min(1,x.c/scale);
+    return h('div',{class:'sd'+(+x.d===+TODAY?' now':'')+(x.d>TODAY?' fut':'')},
+      h('span',{class:'dl',text:x.d.toLocaleDateString(undefined,{weekday:'narrow'})}),
+      h('span',{class:'dc'+(f>.45?' hi':''),style:'--f:'+f.toFixed(2),text:x.c?String(x.c):''}));
+  }));
 }
 function weekCard(){
   var from=iso(mondayOf(TODAY)), cnt={};
   S.marks.forEach(function(m){if(m.status==='done'&&m.day>=from&&person(m.by)) cnt[m.by]=(cnt[m.by]||0)+1});
   var ids=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]});
-  if(!ids.length) return null;
-  var max=cnt[ids[0]];
-  return h('section',{class:'week'},h('h3',{text:'This week'}),
-    h('div',{class:'bars'},ids.map(function(id){var p=person(id);
+  var max=ids.length?cnt[ids[0]]:1;
+  return h('section',{class:'week'},h('h3',{text:'This week'}),weekStrip(),
+    ids.length?h('div',{class:'bars'},ids.map(function(id){var p=person(id);
       return h('div',{class:'bar-row'},avatar(p),h('span',{class:'bn',text:p.name}),
         h('div',{class:'bt'},h('i',{style:'width:'+Math.max(6,Math.round(cnt[id]/max*100))+'%;background:'+p.color})),
         h('span',{class:'bc',text:String(cnt[id])}));
-    })));
+    })):h('p',{class:'note',text:'Ticked jobs will show up here.'}));
 }
 function installHint(){
   var ios=/iphone|ipad|ipod/i.test(navigator.userAgent), standalone=navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
@@ -532,7 +563,7 @@ function emptyHouse(){
     h('div',{class:'btnrow'},go,ex));
 }
 function viewRooms(){
-  var root=h('div',{class:'stack'}), adm=unlocked();
+  var root=h('div',{class:'stack wide'}), adm=unlocked(), grid=h('div',{class:'rgrid'});
   ap(root,h('div',{class:'pagehead'},h('h2',{text:'Rooms'}),adm?h('button',{class:'btn primary',type:'button',onclick:function(){roomSheet(null)},text:'Add room'}):null));
   if(!S.rooms.length) ap(root,h('div',{class:'empty'},h('h3',{text:'No rooms yet'}),h('p',{text:adm?'Add each room with its flooring and main furniture.':'An admin can add the rooms from Manage.'})));
   var openNow=instances().filter(function(i){return !isDone(i)&&i.due<=TODAY});
@@ -544,8 +575,9 @@ function viewRooms(){
       (r.furniture&&r.furniture.length)?h('div',{class:'furn'},r.furniture.map(function(x){return h('span',{text:x})})):h('div',{class:'sub',text:'No furniture listed'}),
       r.notes?h('div',{class:'sub',text:r.notes}):null,
       h('div',{class:'cardfoot'},h('span',{text:n+(n===1?' task':' tasks')}),n?h('span',{class:'pill'+(todo?'':' ok'),text:todo?todo+' to do':'All clear'}):null,adm?h('span',{text:'Tap to edit'}):null)];
-    ap(root,adm?h('button',{class:'card',type:'button',onclick:function(){roomSheet(r)},'aria-label':'Edit '+r.name},inner):h('div',{class:'card'},inner));
+    ap(grid,adm?h('button',{class:'card',type:'button',onclick:function(){roomSheet(r)},'aria-label':'Edit '+r.name},inner):h('div',{class:'card'},inner));
   });
+  ap(root,grid);
   return root;
 }
 
@@ -762,6 +794,7 @@ function viewSetup(){
     var id=await addPerson(n,'admin'); if(!id) return;
     if(await writeConfig(a.value)){me=id;store('skoon.me',id);S.adminUntil=Date.now()+ADMIN_MIN*60000;render()}
   }},
+    h('div',{class:'art',html:ART}),
     h('h2',{text:'Set up your household'}),
     h('p',{text:'You become the first admin. Admins change rooms, tasks and people. Everyone else just taps their name and ticks off jobs.'}),
     field('Your name',name),field('Admin passcode',a,'4 to 8 digits. You will need it to open Manage.'),field('Repeat the passcode',b),err,
@@ -826,7 +859,7 @@ function render(){
   if(S.needConfig){renderTabs(false);renderMe();set(h('div',{class:'empty'},h('h3',{text:'Database not connected yet'}),h('p',{text:'Paste your Firebase settings into firebase-config.js, then reload. The README has the steps.'})));return}
   if(S.dbMissing){renderTabs(false);renderMe();set(h('div',{class:'empty'},h('h3',{text:'Cannot reach the database'}),h('p',{text:'Check the internet connection and the Firebase settings, then reload.'})));return}
   if(!['rooms','tasks','people','marks','config'].every(function(k){return S.ready[k]})){
-    renderTabs(false);renderMe();set(h('p',{class:'note',text:S.slow?'The shared list cannot be reached yet. It will appear as soon as the connection is back.':'Loading the house…'}));return;
+    renderTabs(false);renderMe();set(S.slow?h('p',{class:'note',text:'The shared list cannot be reached yet. It will appear as soon as the connection is back.'}):h('div',{class:'stack','aria-label':'Loading'},h('div',{class:'skel hero-s'}),h('div',{class:'skel row-s'}),h('div',{class:'skel row-s'}),h('div',{class:'skel row-s'})));return;
   }
   if(!S.config){renderTabs(false);renderMe();set(S.readOnly?h('div',{class:'banner',text:'This household is not set up yet. Ask the owner to open the page first.'}):viewSetup());return}
   if(!person(me)){me=null;renderTabs(false);renderMe();set(viewWho());return}
@@ -838,7 +871,8 @@ function render(){
 }
 
 async function start(){
-  applyTheme(store('skoon.theme')||'auto'); S.animate=true;
+  applyTheme(store('skoon.theme')||'auto'); S.animate=true; renderTheme();
+  var tb=$('#theme-btn'); if(tb) tb.addEventListener('click',cycleTheme);
   me=store('skoon.me')||null; S.scope=store('skoon.scope')||'mine'; S.group=store('skoon.group')==='room'?'room':'time'; S.roomFilter=store('skoon.roomFilter')||''; S.tab=store('skoon.tab')||'today';
   if(S.tab==='tasks'||S.tab==='people') S.tab='manage';
   $('#me-btn').addEventListener('click',meSheet);
