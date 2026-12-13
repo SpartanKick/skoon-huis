@@ -23,6 +23,10 @@ No sign-in for anyone. It runs on GitHub Pages and stores data in Firebase Fires
 Open the link yourself first. The first person to open it creates the household and becomes the first admin.
 Then send the link to everyone. On iPhone: Safari > Share > **Add to Home Screen**.
 
+## Updating the rules later
+
+Whenever `firestore.rules` changes (for example when a new feature adds a collection), open Firebase console > Firestore Database > Rules, paste the file's contents, and click Publish. The shopping list needs the `shopping` rule.
+
 ## Good to know
 
 - The Firebase settings in `firebase-config.js` are public by design. Security comes from the rules, not from hiding them.

@@ -1,1 +1,15 @@
-s
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // No sign-in is used, so anyone who has the app link can read and write the household's data.
+    // These rules only allow the collections the app uses, and cap the size of what can be written.
+    function small() { return request.resource.data.keys().size() <= 25; }
+
+    match /rooms/{id}    { allow read: if true; allow create, update: if small(); allow delete: if true; }
+    match /tasks/{id}    { allow read: if true; allow create, update: if small(); allow delete: if true; }
+    match /people/{id}   { allow read: if true; allow create, update: if small(); allow delete: if true; }
+    match /marks/{id}    { allow read: if true; allow create, update: if small(); allow delete: if true; }
+    match /shopping/{id} { allow read: if true; allow create, update: if small(); allow delete: if true; }
+    match /config/{id}   { allow read: if true; allow create, update: if small(); allow delete: if false; }
+  }
+}

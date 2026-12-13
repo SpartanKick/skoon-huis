@@ -345,3 +345,17 @@ main>.stack:not(.today):not(.wide){max-width:760px;width:100%;margin-inline:auto
 .lists{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .today>.ctrls{align-self:start}
 .fab{right:max(22px,calc(50% - 480px))}
+
+/* ===== shopping ===== */
+.tabs div{grid-template-columns:repeat(4,1fr);max-width:460px}
+.tabs button{font-size:.7rem}
+.badge.soft{background:var(--accent);color:var(--on-accent)}
+.tabs button[aria-current="page"] .badge.soft{background:var(--lemon);color:#3a2d00}
+.suggs{display:flex;flex-wrap:wrap;gap:8px}
+.chip-add{border:1.5px dashed color-mix(in srgb,var(--accent) 55%,var(--line));background:transparent;color:var(--accent-ink);border-radius:999px;padding:7px 14px;min-height:40px;font-weight:650;font-size:.88rem}
+.chip-add:hover{background:var(--accent-soft)}
+.chip-add[disabled]{opacity:.45}
+.qty{font-weight:700;color:var(--accent-ink);background:var(--accent-soft);border-radius:999px;padding:1px 9px;font-size:.78rem}
+.two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:380px){.two-col{grid-template-columns:minmax(0,1fr)}}
+.shoprow .title{padding-top:11px}

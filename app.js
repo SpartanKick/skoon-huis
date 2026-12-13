@@ -3,7 +3,7 @@
 'use strict';
 var $=function(s){return document.querySelector(s)};
 var db=null, me=null;
-var S={rooms:[],tasks:[],people:[],marks:[],config:null,tab:'today',scope:'mine',group:'time',roomFilter:'',manage:'tasks',ready:{},readOnly:false,dbMissing:false,needConfig:false,slow:false,adminUntil:0,fails:0,lockedUntil:0};
+var S={shopping:[],shopError:false,rooms:[],tasks:[],people:[],marks:[],config:null,tab:'today',scope:'mine',group:'time',roomFilter:'',manage:'tasks',ready:{},readOnly:false,dbMissing:false,needConfig:false,slow:false,adminUntil:0,fails:0,lockedUntil:0};
 var ADMIN_MIN=20;
 var WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 var PALETTE=['#E4572E','#2E86AB','#6B9A2F','#9B5DE5','#F2A541','#16A085','#D64B8A','#5C6B73'];
@@ -16,7 +16,10 @@ var FLOORS=[
  {name:'Concrete / screed',keys:['concrete','screed','cement'],hint:'Sweep, then damp mop. Dust shows quickly.'},
  {name:'Natural stone',keys:['stone','marble','granite','slate'],hint:'pH-neutral cleaner only. Vinegar etches stone.'}
 ];
+var FLOORBUY={'Tile':['Tile cleaner','Grout brush'],'Wood / parquet':['Wood floor cleaner','Microfibre mop pads'],'Laminate':['Laminate floor cleaner'],'Vinyl':['Vinyl floor cleaner'],'Carpet':['Carpet freshener','Vacuum bags'],'Concrete / screed':['Floor degreaser'],'Natural stone':['pH-neutral stone cleaner']};
+var BASICS=['Dish soap','Multi-surface spray','Glass cleaner','Toilet cleaner','Bleach','Sponges','Microfibre cloths','Mop heads','Bin bags','Laundry powder','Fabric softener','Descaler','Dishwasher tablets','Air freshener'];
 var ICONS={
+ shop:'<svg viewBox="0 0 24 24"><path d="M3 4h2.2l2 10.2a1.5 1.5 0 0 0 1.5 1.2h8.2a1.5 1.5 0 0 0 1.5-1.1L20 8H6.2"/><circle cx="9.5" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/></svg>',
  today:'<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M9 15l2 2 4-4"/></svg>',
  rooms:'<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M10 21v-6h4v6"/></svg>',
  lock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
@@ -330,10 +333,11 @@ function taskSheet(t,presetRoom){
   var who=h('select',{id:'t-who'},h('option',{value:'',text:'Anyone'}),S.people.map(function(p){return h('option',{value:p.id,text:p.name})}));
   who.value=t&&person(t.assignee)?t.assignee:'';
   var tnotes=h('textarea',{id:'t-notes',rows:3,maxlength:400,placeholder:'e.g. Move the rug first. Use the pH-neutral cleaner.'}); tnotes.value=t?(t.notes||''):'';
+  var sup=h('input',{id:'t-sup',type:'text',maxlength:200,placeholder:'Floor cleaner, mop, bucket'}); sup.value=t&&t.supplies?t.supplies.join(', '):'';
   var mins=h('input',{id:'t-min',type:'number',min:'0',max:600,step:'5',inputmode:'numeric',value:t&&t.minutes?String(t.minutes):'',placeholder:'15'});
   var form=h('form',{class:'stack',onsubmit:async function(e){
     e.preventDefault(); var n=title.value.trim(); if(!n) return;
-    var data={title:n,roomId:roomSel.value,freq:freq,weekday:Number(wd.value),monthDay:Number(md.value),assignee:who.value,notes:tnotes.value.trim(),minutes:Math.max(0,Math.min(600,Number(mins.value)||0))};
+    var data={title:n,roomId:roomSel.value,freq:freq,weekday:Number(wd.value),monthDay:Number(md.value),assignee:who.value,notes:tnotes.value.trim(),supplies:sup.value.split(',').map(function(x){return x.trim()}).filter(Boolean).slice(0,12),minutes:Math.max(0,Math.min(600,Number(mins.value)||0))};
     var ok=await save(function(){return t?db.doc('tasks/'+t.id).update(data):db.collection('tasks').add(Object.assign({created:iso(TODAY),ts:Date.now()},data))});
     if(ok) closeSheet();
   }},
@@ -343,6 +347,7 @@ function taskSheet(t,presetRoom){
     field('Usually done by',who),
     field('Minutes it takes',mins,'Optional. Used to balance the workload.'),
     field('How to do it',tnotes,'Optional. Shown when someone opens the job.'),
+    field('Supplies needed',sup,'Optional. Separate with commas. Anyone can add them to the shopping list.'),
     h('div',{class:'actions'},
       t?twoStepDelete('Delete task',async function(){
         if(await save(function(){return db.doc('tasks/'+t.id).delete()})) closeSheet();
@@ -371,6 +376,9 @@ function detailSheet(inst){
     kv('Furniture',r&&r.furniture&&r.furniture.length?h('div',{class:'furn'},r.furniture.map(function(x){return h('span',{text:x})})):null),
     kv('Room notes',r&&r.notes?r.notes:null),
     kv('How to',t.notes||null),
+    kv('Needs',t.supplies&&t.supplies.length?h('div',{class:'suggs'},t.supplies.map(function(n){
+      var b=h('button',{type:'button',class:'chip-add',onclick:async function(){b.disabled=true;await addItem(n,{forTask:t.title,roomId:t.roomId||''});b.disabled=false}},'+ '+n);return b;
+    })):null),
     kv('How often',scheduleText(t)),
     kv('Due',inst.carry?'Missed last time, still open':fmtDay(inst.due)),
     kv('Time',t.minutes?'About '+t.minutes+' minutes':null),
@@ -677,6 +685,87 @@ function manSecurity(){
     h('p',{class:'hint',style:'font-size:.8rem',text:'This lock keeps people from changing things by accident. Everyone shares one list, so it is not bank-level security.'}));
 }
 
+/* ---------- shopping list ---------- */
+function shopSorted(){return S.shopping.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)})}
+function onList(name){var n=(name||'').trim().toLowerCase();return S.shopping.some(function(i){return !i.done&&(i.name||'').trim().toLowerCase()===n})}
+async function addItem(name,extra){
+  name=(name||'').trim(); if(!name) return false;
+  if(onList(name)){toast('Already on the list');return false}
+  var ok=await save(function(){return db.collection('shopping').add(Object.assign({name:name,qty:'',roomId:'',by:me||'',ts:Date.now(),done:false},extra||{}))});
+  if(ok) toast('Added: '+name);
+  return ok;
+}
+function toggleBought(it){
+  var done=!it.done;
+  if(done){S.popItem=it.id;setTimeout(function(){if(S.popItem===it.id) S.popItem=null},1300)}
+  return save(function(){return db.doc('shopping/'+it.id).update({done:done,doneBy:done?(me||''):'',doneAt:done?new Date().toISOString():''})});
+}
+function suggestions(){
+  var out=[], seen={};
+  var add=function(n,why){var k=n.toLowerCase(); if(seen[k]||onList(n)) return; seen[k]=1; out.push({name:n,why:why})};
+  S.rooms.forEach(function(r){var fi=floorInfo(r.floor); if(fi&&FLOORBUY[fi.name]) FLOORBUY[fi.name].forEach(function(n){add(n,'For '+fi.name.toLowerCase()+' floors')})});
+  S.tasks.forEach(function(t){(t.supplies||[]).forEach(function(n){add(n,'Needed for '+t.title)})});
+  BASICS.forEach(function(n){add(n,'Basics')});
+  return out;
+}
+function itemSheet(it){
+  var name=h('input',{id:'i-name',type:'text',maxlength:80,value:it?it.name:'',placeholder:'e.g. Floor cleaner',required:true});
+  var qty=h('input',{id:'i-qty',type:'text',maxlength:30,value:it?(it.qty||''):'',placeholder:'e.g. 2, or 1 litre'});
+  var roomSel=h('select',{id:'i-room'},h('option',{value:'',text:'Anywhere'}),S.rooms.map(function(r){return h('option',{value:r.id,text:r.name})}));
+  roomSel.value=it&&room(it.roomId)?it.roomId:'';
+  var sug=null;
+  if(!it){
+    var list=suggestions().slice(0,18);
+    sug=list.length?h('div',{class:'field'},h('span',{text:'Tap to add quickly'}),
+      h('div',{class:'suggs'},list.map(function(x){
+        var b=h('button',{type:'button',class:'chip-add',title:x.why,onclick:async function(){b.disabled=true;if(await addItem(x.name)) b.remove(); else b.disabled=false}},'+ '+x.name);
+        return b;
+      }))):null;
+  }
+  var form=h('form',{class:'stack',onsubmit:async function(e){
+    e.preventDefault(); var n=name.value.trim(); if(!n) return;
+    if(it){
+      if(await save(function(){return db.doc('shopping/'+it.id).update({name:n,qty:qty.value.trim(),roomId:roomSel.value})})) closeSheet();
+    }else if(await addItem(n,{qty:qty.value.trim(),roomId:roomSel.value})) closeSheet();
+  }},
+    field('Item',name),
+    h('div',{class:'two-col'},field('How many',qty),field('For which room',roomSel)),
+    sug,
+    h('div',{class:'actions'},
+      it?twoStepDelete('Remove',async function(){if(await save(function(){return db.doc('shopping/'+it.id).delete()})) closeSheet()}):null,
+      h('button',{class:'btn ghost',type:'button',onclick:closeSheet,text:'Cancel'}),
+      h('button',{class:'btn primary',type:'submit',text:it?'Save':'Add to list'})));
+  openSheet(it?'Edit item':'Add to shopping list',form);
+}
+function shopRow(it){
+  var r=room(it.roomId), by=person(it.by), done=!!it.done;
+  var meta=h('div',{class:'meta'},
+    it.qty?h('span',{class:'qty',text:it.qty}):null,
+    r?roomLabel(r):null,
+    it.forTask?h('span',{text:'for '+it.forTask}):null,
+    done?h('span',{text:'Bought by '+((person(it.doneBy)||{name:'someone'}).name)}):(by?h('span',{text:'Added by '+by.name}):null));
+  return h('div',{class:'row shoprow'+(done?' done':'')},
+    h('button',{class:'check'+(S.popItem===it.id?' pop':''),type:'button','aria-pressed':done?'true':'false','aria-label':(done?'Put back on the list: ':'Mark bought: ')+it.name,onclick:function(){toggleBought(it)}},h('span',{html:CHECK})),
+    h('button',{class:'rowbody',type:'button','aria-label':'Edit '+it.name,onclick:function(){itemSheet(it)}},h('div',{class:'title',text:it.name}),meta));
+}
+function viewShop(){
+  var root=h('div',{class:'stack'}), all=shopSorted();
+  var open=all.filter(function(i){return !i.done}), got=all.filter(function(i){return i.done});
+  ap(root,h('div',{class:'pagehead'},h('h2',{text:'Shopping'}),
+    h('div',{class:'btnrow',style:'align-items:center'},
+      all.length?h('button',{class:'icon-btn solid',type:'button','aria-label':'Share or print list',onclick:function(){listSheet('shop')},html:'<svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>'}):null,
+      h('button',{class:'btn primary',type:'button',onclick:function(){itemSheet(null)},text:'Add item'}))));
+  if(S.shopError) ap(root,h('div',{class:'banner',text:'The shopping list is not switched on yet. An admin needs to publish the updated Firestore rules (see the README).'}));
+  if(!open.length) ap(root,h('div',{class:'clearcard'},h('div',{class:'art',html:ART}),h('h3',{text:all.length?'Everything is bought':'Nothing to buy'}),
+    h('p',{text:all.length?'Lekker. The cupboard is stocked.':'Add what is running low. Tasks can list the supplies they need, and you can add them from the job details.'})));
+  if(open.length) ap(root,h('section',{class:'group'},h('h3',{},'To buy',h('span',{class:'n',text:String(open.length)})),h('div',{class:'list'},open.map(shopRow))));
+  if(got.length) ap(root,h('details',{class:'donebox'},h('summary',{text:'Bought ('+got.length+')'}),h('div',{class:'list'},got.map(shopRow)),
+    h('div',{class:'btnrow',style:'margin-top:10px'},twoStepDelete('Clear bought items',async function(){
+      await save(function(){return Promise.all(got.map(function(i){return db.doc('shopping/'+i.id).delete()}))});
+    }))));
+  return root;
+}
+
 /* ---------- lists: share, copy, print ---------- */
 function minText(t){return t.minutes?' ('+t.minutes+' min)':''}
 function todayListText(){
@@ -721,10 +810,17 @@ function rotaListText(){
   }
   return out.join('\n').trim();
 }
+function shopListText(){
+  var open=shopSorted().filter(function(i){return !i.done});
+  var out=['Skoon Huis \u00b7 Shopping list',''];
+  if(!open.length) return out.concat(['Nothing to buy.']).join('\n');
+  open.forEach(function(i){var r=room(i.roomId);out.push('\u2610 '+i.name+(i.qty?' ('+i.qty+')':'')+(r?' \u2013 '+r.name:''))});
+  return out.join('\n');
+}
 function listSheet(kind){
   var pre=h('pre',{class:'listpre'});
-  function fill(){pre.textContent=kind==='today'?todayListText():rotaListText()}
-  var seg=h('div',{class:'seg two listctrl'},[['today','Today\u2019s jobs'],['rota','Full rota']].map(function(o){
+  function fill(){pre.textContent=kind==='today'?todayListText():kind==='shop'?shopListText():rotaListText()}
+  var seg=h('div',{class:'seg listctrl'},[['today','Today'],['rota','Rota'],['shop','Shopping']].map(function(o){
     return h('label',{},h('input',{type:'radio',name:'l-kind',value:o[0],checked:o[0]===kind,onchange:function(){kind=o[0];fill()}}),h('span',{text:o[1]}));
   }));
   function copy(){
@@ -819,15 +915,15 @@ async function loadExample(){
     var T=[
       ['Wash the dishes','Kitchen','daily',0,0,15],['Wipe counters and hob','Kitchen','daily',0,0,5],['Sweep the kitchen floor','Kitchen','daily',0,0,5],
       ['Make the beds','Main bedroom','daily',0,0,5],['Wipe the basin and taps','Bathroom','daily',0,0,3],
-      ['Mop kitchen and bathroom floors','Kitchen','weekly',6,0,25],['Vacuum the living room','Living room','weekly',6,0,20],
-      ['Clean the toilet and shower','Bathroom','weekly',5,0,25],['Change the bed linen','Main bedroom','weekly',7,0,15],
+      ['Mop kitchen and bathroom floors','Kitchen','weekly',6,0,25,['Floor cleaner','Mop heads']],['Vacuum the living room','Living room','weekly',6,0,20],
+      ['Clean the toilet and shower','Bathroom','weekly',5,0,25,['Toilet cleaner','Shower spray']],['Change the bed linen','Main bedroom','weekly',7,0,15],
       ['Dust the furniture','Living room','weekly',3,0,15],['Vacuum the carpet','Main bedroom','weekly',7,0,15],
-      ['Clean the oven','Kitchen','monthly',0,1,30],['Wipe fridge shelves','Kitchen','monthly',0,28,20],
-      ['Wash the windows','','monthly',0,15,45],['Wipe skirting boards','','monthly',0,10,30],['Clean under the couch','Living room','monthly',0,20,15]
+      ['Clean the oven','Kitchen','monthly',0,1,30,['Oven cleaner','Rubber gloves']],['Wipe fridge shelves','Kitchen','monthly',0,28,20],
+      ['Wash the windows','','monthly',0,15,45,['Glass cleaner','Squeegee']],['Wipe skirting boards','','monthly',0,10,30],['Clean under the couch','Living room','monthly',0,20,15]
     ];
     for(var j=0;j<T.length;j++){
       var t=T[j];
-      await db.collection('tasks').add({title:t[0],roomId:t[1]?R[t[1]]:'',freq:t[2],weekday:t[3]||6,monthDay:t[4]||1,assignee:'',minutes:t[5],created:iso(TODAY),ts:Date.now()+j});
+      await db.collection('tasks').add({title:t[0],roomId:t[1]?R[t[1]]:'',freq:t[2],weekday:t[3]||6,monthDay:t[4]||1,assignee:'',minutes:t[5],supplies:t[6]||[],created:iso(TODAY),ts:Date.now()+j});
     }
   });
   if(ok) toast('Example house added. Change anything to match yours.');
@@ -837,11 +933,11 @@ async function loadExample(){
 function renderTabs(show){
   var nav=$('.tabs'); nav.hidden=!show;
   var t=$('#tabs'); t.replaceChildren();
-  var todayCount=0;
+  var todayCount=0, shopCount=show?S.shopping.filter(function(i){return !i.done}).length:0;
   if(show&&S.tasks.length&&person(me)) todayCount=instances().filter(function(i){var a=assigneeOf(i);return !isDone(i)&&i.due<=TODAY&&(!a||a===me)}).length;
-  [['today','Today',ICONS.today],['rooms','Rooms',ICONS.rooms],['manage','Manage',unlocked()?ICONS.unlock:ICONS.lock]].forEach(function(x){
+  [['today','Today',ICONS.today],['rooms','Rooms',ICONS.rooms],['shop','Shop',ICONS.shop],['manage','Manage',unlocked()?ICONS.unlock:ICONS.lock]].forEach(function(x){
     var b=h('button',{type:'button',onclick:function(){S.tab=x[0];S.animate=true;store('skoon.tab',x[0]);render();window.scrollTo(0,0)}},
-      h('span',{class:'ti',html:x[2]},x[0]==='today'&&todayCount?h('em',{class:'badge',text:String(todayCount)}):null),x[1]);
+      h('span',{class:'ti',html:x[2]},x[0]==='today'&&todayCount?h('em',{class:'badge',text:String(todayCount)}):null,x[0]==='shop'&&shopCount?h('em',{class:'badge soft',text:String(shopCount)}):null),x[1]);
     if(S.tab===x[0]) b.setAttribute('aria-current','page');
     t.append(b);
   });
@@ -865,7 +961,7 @@ function render(){
   if(!person(me)){me=null;renderTabs(false);renderMe();set(viewWho());return}
   if(S.adminUntil&&Date.now()>=S.adminUntil) S.adminUntil=0;
   renderTabs(true);renderMe();
-  var v=S.tab==='rooms'?viewRooms():S.tab==='manage'?viewManage():viewToday();
+  var v=S.tab==='rooms'?viewRooms():S.tab==='manage'?viewManage():S.tab==='shop'?viewShop():viewToday();
   set(v);
   main.classList.toggle('enter',!!S.animate); S.animate=false;
 }
@@ -893,6 +989,9 @@ async function start(){
   db.collection('marks').where('day','>=',iso(addDays(TODAY,-45))).onSnapshot(function(snap){
     S.marks=snap.docs.map(function(d){return Object.assign({id:d.id},d.data())});ok('marks');render();
   },fail);
+  db.collection('shopping').onSnapshot(function(snap){
+    S.shopping=snap.docs.map(function(d){return Object.assign({id:d.id},d.data())});S.shopError=false;render();
+  },function(){S.shopError=true;render()});
   db.doc('config/admin').onSnapshot(function(snap){S.config=snap.exists?snap.data():null;ok('config');render()},fail);
   document.addEventListener('visibilitychange',function(){if(!document.hidden) render()});
   setInterval(function(){
