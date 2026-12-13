@@ -41,6 +41,7 @@ function h(tag,props){
   after.forEach(function(a){e[a[0]]=a[1]});
   return e;
 }
+function ap(e){for(var i=1;i<arguments.length;i++) append(e,arguments[i])}
 function append(e,c){
   if(c==null||c===false) return;
   if(Array.isArray(c)) return c.forEach(function(x){append(e,x)});
@@ -59,6 +60,15 @@ function textOn(hex){
   var n=parseInt(hex.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;
   return (0.299*r+0.587*g+0.114*b)>160?'#14262B':'#FFFFFF';
 }
+var ROOMCOLORS=['#2E86AB','#E4572E','#6B9A2F','#9B5DE5','#F2A541','#16A085','#D64B8A','#5C6B73'];
+function roomColor(id){
+  var rs=S.rooms.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)||a.name.localeCompare(b.name)});
+  var i=rs.findIndex(function(r){return r.id===id});
+  return i<0?'var(--muted)':ROOMCOLORS[i%ROOMCOLORS.length];
+}
+function roomLabel(r){return h('span',{class:'rm'},h('i',{class:'rdot',style:'background:'+(r?roomColor(r.id):'var(--muted)')}),r?r.name:'Whole house')}
+function fmtMins(m){return m>=60?(Math.round(m/6)/10)+' h':Math.round(m)+' min'}
+function applyTheme(t){var r=document.documentElement; if(t==='light'||t==='dark') r.setAttribute('data-theme',t); else r.removeAttribute('data-theme')}
 function person(id){return S.people.find(function(p){return p.id===id})||null}
 function room(id){return S.rooms.find(function(r){return r.id===id})||null}
 function avatar(p,big){
@@ -69,10 +79,11 @@ function floorInfo(text){
   return FLOORS.find(function(f){return f.keys.some(function(k){return t.indexOf(k)>-1})})||null;
 }
 var toastTimer=null;
-function toast(msg){
+function toast(msg,actionLabel,fn){
   var old=$('.toast'); if(old) old.remove();
-  var t=h('div',{class:'toast',role:'status',text:msg}); document.body.append(t);
-  clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.remove()},4200);
+  var t=h('div',{class:'toast',role:'status'},h('span',{text:msg}),actionLabel?h('button',{type:'button',text:actionLabel,onclick:function(){t.remove();fn()}}):null);
+  document.body.append(t);
+  clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.remove()},actionLabel?6500:4200);
 }
 async function save(fn){
   if(S.readOnly){toast('You can look but not change. ');return false}
@@ -121,7 +132,7 @@ function instances(){
       var due=addDays(mon,wd); if(created&&due<created) due=created;
       out.push(mk('w'+iso(mon),due,false));
       var pdue=addDays(pmon,wd);
-      if(created&&created<=pdue){var pi=mk('w'+iso(pmon),pdue,true); if(!(pi.mark&&pi.mark.status==='done')) out.push(pi)}
+      if(created&&created<=pdue){var pi=mk('w'+iso(pmon),pdue,true); if(!isDone(pi)) out.push(pi)}
     }else{
       var y=TODAY.getFullYear(), m=TODAY.getMonth(), md=t.monthDay||1;
       var dim=new Date(y,m+1,0).getDate();
@@ -129,12 +140,12 @@ function instances(){
       out.push(mk('m'+y+'-'+pad(m+1),due2,false));
       var py=m===0?y-1:y, pm=m===0?11:m-1, pdim=new Date(py,pm+1,0).getDate();
       var pdue2=new Date(py,pm,Math.min(md,pdim));
-      if(created&&created<=pdue2){var pi2=mk('m'+py+'-'+pad(pm+1),pdue2,true); if(!(pi2.mark&&pi2.mark.status==='done')) out.push(pi2)}
+      if(created&&created<=pdue2){var pi2=mk('m'+py+'-'+pad(pm+1),pdue2,true); if(!isDone(pi2)) out.push(pi2)}
     }
   });
   return out;
 }
-function isDone(i){return !!(i.mark&&i.mark.status==='done')}
+function isDone(i){return !!(i.mark&&(i.mark.status==='done'||i.mark.status==='skipped'))}
 function assigneeOf(i){var a=(i.mark&&i.mark.by)||i.task.assignee||'';return a&&person(a)?a:''}
 function dueText(i){
   var diff=Math.round((i.due-TODAY)/864e5);
@@ -206,7 +217,11 @@ function meSheet(){
   var list=h('div',{class:'pick'},
     h('button',{type:'button',onclick:function(){closeSheet();me=null;S.adminUntil=0;store('skoon.me','');render()}},avatar(p),h('span',{text:'Not '+p.name+'? Switch person'})),
     unlocked()?h('button',{type:'button',onclick:function(){S.adminUntil=0;closeSheet();render()},html:'<span style="width:26px;text-align:center">🔒</span><span>Lock admin tools</span>'}):null);
-  openSheet(p.name,h('div',{class:'stack'},h('p',{class:'note',text:p.role==='admin'?'Admin. Rooms, tasks and people are under Manage.':'Member. You can tick off jobs and take over from others.'}),list));
+  var cur=store('skoon.theme')||'auto';
+  var theme=h('fieldset',{class:'field'},h('legend',{text:'Appearance'}),h('div',{class:'seg'},[['auto','Auto'],['light','Light'],['dark','Dark']].map(function(o){
+    return h('label',{},h('input',{type:'radio',name:'theme',value:o[0],checked:o[0]===cur,onchange:function(){store('skoon.theme',o[0]);applyTheme(o[0])}}),h('span',{text:o[1]}));
+  })));
+  openSheet(p.name,h('div',{class:'stack'},h('p',{class:'note',text:p.role==='admin'?'Admin. Rooms, tasks and people are under Manage.':'Member. You can tick off jobs and take over from others.'}),list,theme));
 }
 
 function personSheet(p){
@@ -298,10 +313,11 @@ function taskSheet(t,presetRoom){
   function sync(){wdF.hidden=freq!=='weekly';mdF.hidden=freq!=='monthly'}
   var who=h('select',{id:'t-who'},h('option',{value:'',text:'Anyone'}),S.people.map(function(p){return h('option',{value:p.id,text:p.name})}));
   who.value=t&&person(t.assignee)?t.assignee:'';
+  var tnotes=h('textarea',{id:'t-notes',rows:3,maxlength:400,placeholder:'e.g. Move the rug first. Use the pH-neutral cleaner.'}); tnotes.value=t?(t.notes||''):'';
   var mins=h('input',{id:'t-min',type:'number',min:'0',max:600,step:'5',inputmode:'numeric',value:t&&t.minutes?String(t.minutes):'',placeholder:'15'});
   var form=h('form',{class:'stack',onsubmit:async function(e){
     e.preventDefault(); var n=title.value.trim(); if(!n) return;
-    var data={title:n,roomId:roomSel.value,freq:freq,weekday:Number(wd.value),monthDay:Number(md.value),assignee:who.value,minutes:Math.max(0,Math.min(600,Number(mins.value)||0))};
+    var data={title:n,roomId:roomSel.value,freq:freq,weekday:Number(wd.value),monthDay:Number(md.value),assignee:who.value,notes:tnotes.value.trim(),minutes:Math.max(0,Math.min(600,Number(mins.value)||0))};
     var ok=await save(function(){return t?db.doc('tasks/'+t.id).update(data):db.collection('tasks').add(Object.assign({created:iso(TODAY),ts:Date.now()},data))});
     if(ok) closeSheet();
   }},
@@ -310,6 +326,7 @@ function taskSheet(t,presetRoom){
     wdF,mdF,
     field('Usually done by',who),
     field('Minutes it takes',mins,'Optional. Used to balance the workload.'),
+    field('How to do it',tnotes,'Optional. Shown when someone opens the job.'),
     h('div',{class:'actions'},
       t?twoStepDelete('Delete task',async function(){
         if(await save(function(){return db.doc('tasks/'+t.id).delete()})) closeSheet();
@@ -327,7 +344,7 @@ function detailSheet(inst){
   var status;
   if(done){
     var by=person(inst.mark.by), at=new Date(inst.mark.at);
-    status=h('span',{class:'tag weekly',text:'Done'}); status=[status,' by '+(by?by.name:'someone')+' · '+fmtDay(at)+' '+at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})];
+    status=h('span',{class:'tag weekly',text:inst.mark.status==='skipped'?'Skipped':'Done'}); status=[status,' by '+(by?by.name:'someone')+' · '+fmtDay(at)+' '+at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})];
   }else status=h('span',{class:d.c,style:d.c==='late'?'color:var(--bad);font-weight:700':d.c==='soon'?'color:var(--accent);font-weight:700':'',text:d.t});
   var claimed=inst.mark&&inst.mark.status==='claimed';
   var dl=h('dl',{class:'details'},
@@ -337,6 +354,7 @@ function detailSheet(inst){
     kv('Care tip',fi?fi.hint:null),
     kv('Furniture',r&&r.furniture&&r.furniture.length?h('div',{class:'furn'},r.furniture.map(function(x){return h('span',{text:x})})):null),
     kv('Room notes',r&&r.notes?r.notes:null),
+    kv('How to',t.notes||null),
     kv('How often',scheduleText(t)),
     kv('Due',inst.carry?'Missed last time, still open':fmtDay(inst.due)),
     kv('Time',t.minutes?'About '+t.minutes+' minutes':null),
@@ -346,6 +364,7 @@ function detailSheet(inst){
     h('button',{class:'btn primary',type:'button',text:done?'Mark not done':'Mark done',onclick:function(){closeSheet();toggleDone(inst)}}),
     !done&&aid!==me?h('button',{class:'btn ghost',type:'button',text:ap?'Take over':'I\u2019ll do it',onclick:function(){closeSheet();assign(inst,me)}}):null,
     !done?h('button',{class:'btn ghost',type:'button',text:'Give to someone else',onclick:function(){reassignSheet(inst)}}):null,
+    !done?h('button',{class:'btn ghost',type:'button',text:'Skip this time',onclick:function(){closeSheet();skipInst(inst)}}):null,
     isAdminPerson()?h('button',{class:'btn ghost',type:'button',text:'Edit task',onclick:function(){
       if(unlocked()){taskSheet(t)}else{closeSheet();S.tab='manage';render();toast('Enter the admin passcode to edit tasks.')}
     }}):null);
@@ -366,12 +385,20 @@ function reassignSheet(inst){
 /* ---------- actions on a task instance (anyone) ---------- */
 var busy={};
 async function writeMark(inst,fn){
-  if(busy[inst.key]) return; busy[inst.key]=true;
-  try{await save(fn)}finally{busy[inst.key]=false}
+  if(busy[inst.key]) return false; busy[inst.key]=true;
+  try{return await save(fn)}finally{busy[inst.key]=false}
 }
 function toggleDone(inst){
   if(isDone(inst)) return writeMark(inst,function(){return db.doc('marks/'+inst.key).delete()});
-  return writeMark(inst,function(){return db.doc('marks/'+inst.key).set({taskId:inst.task.id,period:inst.period,status:'done',by:me,at:new Date().toISOString(),day:iso(TODAY)})});
+  if(navigator.vibrate){try{navigator.vibrate(12)}catch(e){}}
+  return writeMark(inst,function(){return db.doc('marks/'+inst.key).set({taskId:inst.task.id,period:inst.period,status:'done',by:me,at:new Date().toISOString(),day:iso(TODAY)})}).then(function(ok){
+    if(ok) toast('Done: '+inst.task.title,'Undo',function(){writeMark(inst,function(){return db.doc('marks/'+inst.key).delete()})});
+  });
+}
+function skipInst(inst){
+  return writeMark(inst,function(){return db.doc('marks/'+inst.key).set({taskId:inst.task.id,period:inst.period,status:'skipped',by:me,at:new Date().toISOString(),day:iso(TODAY)})}).then(function(ok){
+    if(ok) toast('Skipped: '+inst.task.title,'Undo',function(){writeMark(inst,function(){return db.doc('marks/'+inst.key).delete()})});
+  });
 }
 function assign(inst,pid){
   if(pid===(inst.task.assignee||'')&&!isDone(inst)) return release(inst);
@@ -384,13 +411,13 @@ function taskRow(inst){
   var t=inst.task, done=isDone(inst), r=room(t.roomId), aid=assigneeOf(inst), ap=person(aid), d=dueText(inst);
   var meta=h('div',{class:'meta'},
     h('span',{class:'tag '+t.freq,text:t.freq==='daily'?'Daily':t.freq==='weekly'?'Weekly':'Monthly'}),
-    h('span',{text:r?r.name:'Whole house'}),
+    roomLabel(r),
     done?null:h('span',{class:d.c,text:d.t}),
     t.minutes?h('span',{text:t.minutes+' min'}):null);
   if(done){
     var by=person(inst.mark.by), at=new Date(inst.mark.at);
     var when=inst.mark.day===iso(TODAY)?at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):fmtDay(at);
-    meta.append(h('span',{text:'Done by '+(by?by.name:'someone')+' · '+when}));
+    meta.append(h('span',{text:(inst.mark.status==='skipped'?'Skipped by ':'Done by ')+(by?by.name:'someone')+' · '+when}));
   }else if(inst.mark&&inst.mark.status==='claimed'&&t.assignee&&t.assignee!==inst.mark.by&&person(t.assignee)){
     meta.append(h('span',{class:'soon',text:'Covering for '+person(t.assignee).name}));
   }
@@ -419,49 +446,82 @@ function roomPicker(){
     h('option',{value:'__house',text:'Whole house'}));
   sel.value=S.roomFilter;
   sel.addEventListener('change',function(){S.roomFilter=sel.value;store('skoon.roomFilter',sel.value);render()});
-  return h('label',{class:'roomsel'},h('span',{class:'glabel',text:'Room'}),sel);
+  return h('div',{class:'roomsel'},sel);
 }
 function scopeBar(){
   var btn=function(key,val,label){return h('button',{class:'chip-btn',type:'button','aria-pressed':S[key]===val?'true':'false',onclick:function(){S[key]=val;store('skoon.'+key,val);render()},text:label})};
   return h('div',{class:'ctrls'},
-    h('div',{class:'chips',role:'group','aria-label':'Show'},btn('scope','mine','My jobs'),btn('scope','all','Everyone')),
-    h('div',{class:'chips',role:'group','aria-label':'Group by'},h('span',{class:'glabel',text:'Group by'}),btn('group','time','When'),btn('group','room','Room')),
-    roomPicker());
+    h('div',{class:'crow'},
+      h('div',{class:'chips',role:'group','aria-label':'Show'},btn('scope','mine','My jobs'),btn('scope','all','Everyone')),
+      h('button',{class:'icon-btn solid',type:'button','aria-label':'Share or print list',onclick:function(){listSheet('today')},html:'<svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>'})),
+    h('div',{class:'crow'},
+      h('div',{class:'chips',role:'group','aria-label':'Group by'},btn('group','time','By time'),btn('group','room','By room')),
+      roomPicker()));
 }
-function viewToday(){
-  var root=h('div',{class:'stack'});
-  if(!S.tasks.length){root.append(emptyHouse());return root}
-  var all=instances();
+function scopedInstances(){
   if(S.roomFilter&&S.roomFilter!=='__house'&&!room(S.roomFilter)) S.roomFilter='';
-  var scoped=all.filter(function(i){
+  return instances().filter(function(i){
     var a=assigneeOf(i), rf=S.roomFilter;
     var inRoom=!rf||(rf==='__house'?!room(i.task.roomId):i.task.roomId===rf);
     return inRoom&&(S.scope==='all'||!a||a===me);
   });
+}
+function viewToday(){
+  var root=h('div',{class:'stack'});
+  if(!S.tasks.length){ap(root,emptyHouse());return root}
+  var scoped=scopedInstances();
   var due=scoped.filter(function(i){return i.due<=TODAY});
   var doneN=due.filter(isDone).length;
   var late=scoped.filter(function(i){return i.due<TODAY&&!isDone(i)}).sort(function(a,b){return a.due-b.due});
   var now=scoped.filter(function(i){return +i.due===+TODAY&&!isDone(i)});
   var soon=scoped.filter(function(i){return i.due>TODAY&&!isDone(i)}).sort(function(a,b){return a.due-b.due});
   var done=scoped.filter(function(i){return isDone(i)&&!i.carry}).sort(function(a,b){return (b.mark.at||'')<(a.mark.at||'')?-1:1});
-  var segs=[]; for(var k=0;k<due.length&&k<24;k++) segs.push(h('i',{class:k<doneN?'on':''}));
-  var left=due.length-doneN, p=person(me);
-  root.append(h('section',{class:'hero'},
-    h('div',{class:'date',text:'Hi '+(p?p.name:'')+' · '+TODAY.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}),
-    h('div',{class:'big'},due.length?doneN+' of '+due.length:'Nothing due',h('small',{text:due.length?(left?left+' still to do':'all done, lekker'):'right now'})),
-    due.length?h('div',{class:'track','aria-hidden':'true'},segs):null));
-  root.append(scopeBar());
+  var left=due.length-doneN, p=person(me), pct=due.length?Math.round(doneN/due.length*100):100;
+  var minsLeft=due.filter(function(i){return !isDone(i)}).reduce(function(a,i){return a+(i.task.minutes||0)},0);
+  var hr=new Date().getHours(), greet=hr<12?'Good morning':hr<18?'Good afternoon':'Good evening';
+  var circ=2*Math.PI*27, off=circ*(1-(due.length?doneN/due.length:1));
+  var ring=h('div',{class:'ring','aria-hidden':'true',html:'<svg viewBox="0 0 64 64"><circle class="rt" cx="32" cy="32" r="27"/><circle class="rp" cx="32" cy="32" r="27" stroke-dasharray="'+circ.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 32 32)"/></svg>'});
+  ring.append(h('span',{class:'rn',text:due.length&&left?pct+'%':'\u2713'}));
+  ap(root,installHint());
+  ap(root,h('section',{class:'hero'},
+    h('div',{class:'hero-text'},
+      h('div',{class:'date',text:TODAY.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}),
+      h('h2',{class:'greet',text:greet+(p?', '+p.name:'')}),
+      h('p',{class:'sub',text:!due.length?'Nothing due right now.':left?(doneN+' of '+due.length+' done'+(minsLeft?' \u00b7 about '+fmtMins(minsLeft)+' left':'')):'Everything due is done. Lekker.'})),
+    ring));
+  ap(root,scopeBar());
   if(S.group==='room'){
     var byRoom={}, open=late.concat(now,soon);
     open.forEach(function(i){var k=room(i.task.roomId)?i.task.roomId:'';(byRoom[k]=byRoom[k]||[]).push(i)});
     Object.keys(byRoom).sort(function(a,b){
       if(!a) return 1; if(!b) return -1;
       var ra=room(a), rb=room(b); return (ra.ts||0)-(rb.ts||0)||ra.name.localeCompare(rb.name);
-    }).forEach(function(k){root.append(group(k?room(k).name:'Whole house',byRoom[k]))});
-  }else root.append(group('Overdue',late,'late'),group('Today',now),group('Coming up',soon));
-  if(!late.length&&!now.length&&!soon.length) root.append(h('p',{class:'note',text:S.roomFilter?'Nothing to do in this room right now.':S.scope==='mine'?'Nothing for you right now. Switch to Everyone to see the whole house.':'Nothing left to do.'}));
-  if(done.length) root.append(h('details',{class:'donebox'},h('summary',{text:'Done ('+done.length+')'}),h('div',{class:'list'},done.map(taskRow))));
+    }).forEach(function(k){ap(root,group(roomLabel(k?room(k):null),byRoom[k]))});
+  }else ap(root,group('Overdue',late,'late'),group('Today',now),group('Coming up',soon));
+  if(!late.length&&!now.length&&!soon.length) ap(root,h('p',{class:'note',text:S.roomFilter?'Nothing to do in this room right now.':S.scope==='mine'?'Nothing for you right now. Switch to Everyone to see the whole house.':'Nothing left to do.'}));
+  if(done.length) ap(root,h('details',{class:'donebox'},h('summary',{text:'Done ('+done.length+')'}),h('div',{class:'list'},done.map(taskRow))));
+  ap(root,weekCard());
+  if(unlocked()) ap(root,h('button',{class:'fab',type:'button','aria-label':'Add task',onclick:function(){taskSheet(null)},html:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'}));
   return root;
+}
+function weekCard(){
+  var from=iso(mondayOf(TODAY)), cnt={};
+  S.marks.forEach(function(m){if(m.status==='done'&&m.day>=from&&person(m.by)) cnt[m.by]=(cnt[m.by]||0)+1});
+  var ids=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]});
+  if(!ids.length) return null;
+  var max=cnt[ids[0]];
+  return h('section',{class:'week'},h('h3',{text:'This week'}),
+    h('div',{class:'bars'},ids.map(function(id){var p=person(id);
+      return h('div',{class:'bar-row'},avatar(p),h('span',{class:'bn',text:p.name}),
+        h('div',{class:'bt'},h('i',{style:'width:'+Math.max(6,Math.round(cnt[id]/max*100))+'%;background:'+p.color})),
+        h('span',{class:'bc',text:String(cnt[id])}));
+    })));
+}
+function installHint(){
+  var ios=/iphone|ipad|ipod/i.test(navigator.userAgent), standalone=navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+  if(!ios||standalone||store('skoon.hint')==='1') return null;
+  return h('div',{class:'hint-card'},h('span',{text:'Tip: tap Share in Safari, then Add to Home Screen, to use this like an app.'}),
+    h('button',{type:'button','aria-label':'Dismiss',text:'\u2715',onclick:function(){store('skoon.hint','1');render()}}));
 }
 function emptyHouse(){
   if(!isAdminPerson()) return h('div',{class:'empty'},h('h3',{text:'Nothing on the rota yet'}),h('p',{text:'An admin still needs to add the rooms and tasks. Check back soon.'}));
@@ -473,16 +533,18 @@ function emptyHouse(){
 }
 function viewRooms(){
   var root=h('div',{class:'stack'}), adm=unlocked();
-  root.append(h('div',{class:'pagehead'},h('h2',{text:'Rooms'}),adm?h('button',{class:'btn primary',type:'button',onclick:function(){roomSheet(null)},text:'Add room'}):null));
-  if(!S.rooms.length) root.append(h('div',{class:'empty'},h('h3',{text:'No rooms yet'}),h('p',{text:adm?'Add each room with its flooring and main furniture.':'An admin can add the rooms from Manage.'})));
+  ap(root,h('div',{class:'pagehead'},h('h2',{text:'Rooms'}),adm?h('button',{class:'btn primary',type:'button',onclick:function(){roomSheet(null)},text:'Add room'}):null));
+  if(!S.rooms.length) ap(root,h('div',{class:'empty'},h('h3',{text:'No rooms yet'}),h('p',{text:adm?'Add each room with its flooring and main furniture.':'An admin can add the rooms from Manage.'})));
+  var openNow=instances().filter(function(i){return !isDone(i)&&i.due<=TODAY});
   S.rooms.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)||a.name.localeCompare(b.name)}).forEach(function(r){
     var fi=floorInfo(r.floor), n=S.tasks.filter(function(t){return t.roomId===r.id}).length;
-    var inner=[h('h3',{text:r.name}),
+    var todo=openNow.filter(function(i){return i.task.roomId===r.id}).length;
+    var inner=[h('h3',{class:'rm'},h('i',{class:'rdot lg',style:'background:'+roomColor(r.id)}),r.name),
       r.floor?h('div',{class:'floor'},h('b',{text:r.floor}),fi?h('span',{text:fi.hint}):null):h('div',{class:'sub',text:'Flooring not set'}),
       (r.furniture&&r.furniture.length)?h('div',{class:'furn'},r.furniture.map(function(x){return h('span',{text:x})})):h('div',{class:'sub',text:'No furniture listed'}),
       r.notes?h('div',{class:'sub',text:r.notes}):null,
-      h('div',{class:'cardfoot'},h('span',{text:n+(n===1?' task':' tasks')}),adm?h('span',{text:'Tap to edit'}):null)];
-    root.append(adm?h('button',{class:'card',type:'button',onclick:function(){roomSheet(r)},'aria-label':'Edit '+r.name},inner):h('div',{class:'card'},inner));
+      h('div',{class:'cardfoot'},h('span',{text:n+(n===1?' task':' tasks')}),n?h('span',{class:'pill'+(todo?'':' ok'),text:todo?todo+' to do':'All clear'}):null,adm?h('span',{text:'Tap to edit'}):null)];
+    ap(root,adm?h('button',{class:'card',type:'button',onclick:function(){roomSheet(r)},'aria-label':'Edit '+r.name},inner):h('div',{class:'card'},inner));
   });
   return root;
 }
@@ -514,17 +576,24 @@ function viewLock(){
 function viewManage(){
   if(!unlocked()) return viewLock();
   var root=h('div',{class:'stack'});
-  root.append(h('div',{class:'pagehead'},h('h2',{text:'Manage'}),h('button',{class:'btn ghost',type:'button',onclick:function(){S.adminUntil=0;render()},text:'Lock now'})));
-  root.append(h('div',{class:'chips',role:'group','aria-label':'Manage section'},[['tasks','Tasks'],['people','People'],['security','Passcode']].map(function(o){
+  ap(root,h('div',{class:'pagehead'},h('h2',{text:'Manage'}),h('button',{class:'btn ghost',type:'button',onclick:function(){S.adminUntil=0;render()},text:'Lock now'})));
+  ap(root,h('div',{class:'chips',role:'group','aria-label':'Manage section'},[['tasks','Tasks'],['people','People'],['security','Passcode'],['reset','Clear']].map(function(o){
     return h('button',{class:'chip-btn',type:'button','aria-pressed':S.manage===o[0]?'true':'false',onclick:function(){S.manage=o[0];render()},text:o[1]});
   })));
-  root.append(S.manage==='people'?manPeople():S.manage==='security'?manSecurity():manTasks());
+  ap(root,S.manage==='people'?manPeople():S.manage==='security'?manSecurity():S.manage==='reset'?manReset():manTasks());
   return root;
 }
 function manTasks(){
   var root=h('div',{class:'stack'});
-  root.append(h('div',{class:'btnrow'},h('button',{class:'btn primary',type:'button',onclick:function(){taskSheet(null)},text:'Add task'}),
+  ap(root,h('div',{class:'btnrow'},h('button',{class:'btn primary',type:'button',onclick:function(){taskSheet(null)},text:'Add task'}),h('button',{class:'btn ghost',type:'button',onclick:function(){listSheet('rota')},text:'Share or print rota'}),
     S.tasks.length?null:h('button',{class:'btn ghost',type:'button',text:'Fill in an example house',onclick:function(e){e.target.disabled=true;loadExample()}})));
+  var q=h('input',{id:'task-search',type:'search',class:'search',placeholder:'Search tasks','aria-label':'Search tasks'});
+  q.addEventListener('input',function(){
+    var v=q.value.trim().toLowerCase();
+    root.querySelectorAll('.trow').forEach(function(b){b.hidden=!!v&&b.getAttribute('data-s').indexOf(v)<0});
+    root.querySelectorAll('section.group').forEach(function(g){g.hidden=!g.querySelector('.trow:not([hidden])')});
+  });
+  if(S.tasks.length>6) ap(root,q);
   [['daily','Every day'],['weekly','Every week'],['monthly','Every month']].forEach(function(g){
     var ts=S.tasks.filter(function(t){return t.freq===g[0]}).sort(function(a,b){
       if(g[0]==='weekly') return (a.weekday||6)-(b.weekday||6)||a.title.localeCompare(b.title);
@@ -532,13 +601,13 @@ function manTasks(){
       return a.title.localeCompare(b.title);
     });
     if(!ts.length) return;
-    root.append(h('section',{class:'group'},h('h3',{},g[1],h('span',{class:'n',text:String(ts.length)})),
+    ap(root,h('section',{class:'group'},h('h3',{},g[1],h('span',{class:'n',text:String(ts.length)})),
       h('div',{class:'list'},ts.map(function(t){
         var r=room(t.roomId), p=person(t.assignee);
-        return h('button',{class:'trow',type:'button',onclick:function(){taskSheet(t)}},
+        return h('button',{class:'trow',type:'button','data-s':(t.title+' '+(r?r.name:'whole house')+' '+(p?p.name:'')).toLowerCase(),onclick:function(){taskSheet(t)}},
           h('div',{class:'title',text:t.title}),
           p?h('span',{class:'who-btn',style:'pointer-events:none'},avatar(p),p.name):h('span',{class:'mins',text:'Anyone'}),
-          h('div',{class:'meta'},h('span',{text:r?r.name:'Whole house'}),h('span',{text:scheduleText(t)}),t.minutes?h('span',{text:t.minutes+' min'}):null));
+          h('div',{class:'meta'},roomLabel(r),h('span',{text:scheduleText(t)}),t.minutes?h('span',{text:t.minutes+' min'}):null));
       }))));
   });
   return root;
@@ -551,15 +620,15 @@ function weeklyMinutes(pid){
 }
 function manPeople(){
   var root=h('div',{class:'stack'});
-  root.append(h('div',{class:'btnrow'},h('button',{class:'btn primary',type:'button',onclick:newPersonSheet,text:'Add person'})));
+  ap(root,h('div',{class:'btnrow'},h('button',{class:'btn primary',type:'button',onclick:newPersonSheet,text:'Add person'})));
   S.people.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)}).forEach(function(p){
     var n=S.tasks.filter(function(t){return t.assignee===p.id}).length, m=weeklyMinutes(p.id);
-    root.append(h('button',{class:'prow',type:'button',onclick:function(){personSheet(p)},'aria-label':'Edit '+p.name},
+    ap(root,h('button',{class:'prow',type:'button',onclick:function(){personSheet(p)},'aria-label':'Edit '+p.name},
       avatar(p,true),
       h('div',{},h('div',{class:'nm',text:p.name}),h('div',{class:'sm',text:n+(n===1?' task':' tasks')+(m?' · about '+(m>=60?(Math.round(m/6)/10)+' h':Math.round(m)+' min')+' a week':'')})),
       h('span',{class:'role-tag'+(p.role==='admin'?' admin':''),text:p.role==='admin'?'Admin':'Member'})));
   });
-  root.append(h('p',{class:'note',text:'To invite someone, use the Share button at the top and give them Contributor access. They open the same link and tap their own name.'}));
+  ap(root,h('p',{class:'note',text:'To invite someone, use the Share button at the top and give them Contributor access. They open the same link and tap their own name.'}));
   return root;
 }
 function manSecurity(){
@@ -574,6 +643,111 @@ function manSecurity(){
     field('New passcode',a,'4 to 8 digits.'),field('Repeat it',b),err,
     h('button',{class:'btn primary',type:'submit',text:'Save passcode'}),
     h('p',{class:'hint',style:'font-size:.8rem',text:'This lock keeps people from changing things by accident. Everyone shares one list, so it is not bank-level security.'}));
+}
+
+/* ---------- lists: share, copy, print ---------- */
+function minText(t){return t.minutes?' ('+t.minutes+' min)':''}
+function todayListText(){
+  var rows=scopedInstances().filter(function(i){return !isDone(i)&&i.due<=TODAY});
+  var who=S.scope==='all'?'Everyone':((person(me)||{name:''}).name+'\u2019s jobs');
+  var out=['Skoon Huis \u00b7 '+TODAY.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}),who,''];
+  if(!rows.length){out.push('Nothing due. All done!');return out.join('\n')}
+  var by={};
+  rows.forEach(function(i){var k=room(i.task.roomId)?i.task.roomId:'';(by[k]=by[k]||[]).push(i)});
+  Object.keys(by).sort(function(a,b){if(!a) return 1;if(!b) return -1;var x=room(a),y=room(b);return (x.ts||0)-(y.ts||0)}).forEach(function(k){
+    out.push((k?room(k).name:'Whole house').toUpperCase());
+    by[k].sort(function(a,b){return a.due-b.due}).forEach(function(i){
+      var ap=person(assigneeOf(i));
+      out.push('\u2610 '+i.task.title+minText(i.task)+(i.due<TODAY?' \u2013 overdue':'')+(ap?' \u2013 '+ap.name:''));
+    });
+    out.push('');
+  });
+  return out.join('\n').trim();
+}
+function rotaListText(){
+  var out=['Skoon Huis \u00b7 Cleaning rota',''];
+  [['daily','EVERY DAY'],['weekly','EVERY WEEK'],['monthly','EVERY MONTH']].forEach(function(g){
+    var ts=S.tasks.filter(function(t){return t.freq===g[0]}).sort(function(a,b){
+      if(g[0]==='weekly') return (a.weekday||6)-(b.weekday||6)||a.title.localeCompare(b.title);
+      if(g[0]==='monthly') return (a.monthDay||1)-(b.monthDay||1)||a.title.localeCompare(b.title);
+      return a.title.localeCompare(b.title);
+    });
+    if(!ts.length) return;
+    out.push(g[1]);
+    ts.forEach(function(t){
+      var r=room(t.roomId), p=person(t.assignee);
+      var when=g[0]==='weekly'?WEEKDAYS[(t.weekday||6)-1].slice(0,3)+' \u00b7 ':g[0]==='monthly'?ord(t.monthDay||1)+' \u00b7 ':'';
+      out.push('\u2022 '+when+t.title+' \u2013 '+(r?r.name:'Whole house')+minText(t)+(p?' \u2013 '+p.name:''));
+    });
+    out.push('');
+  });
+  if(S.rooms.length){
+    out.push('ROOMS');
+    S.rooms.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)}).forEach(function(r){
+      out.push('\u2022 '+r.name+(r.floor?' \u2013 '+r.floor:'')+((r.furniture&&r.furniture.length)?' \u2013 '+r.furniture.join(', '):''));
+    });
+  }
+  return out.join('\n').trim();
+}
+function listSheet(kind){
+  var pre=h('pre',{class:'listpre'});
+  function fill(){pre.textContent=kind==='today'?todayListText():rotaListText()}
+  var seg=h('div',{class:'seg two listctrl'},[['today','Today\u2019s jobs'],['rota','Full rota']].map(function(o){
+    return h('label',{},h('input',{type:'radio',name:'l-kind',value:o[0],checked:o[0]===kind,onchange:function(){kind=o[0];fill()}}),h('span',{text:o[1]}));
+  }));
+  function copy(){
+    var text=pre.textContent;
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){toast('Copied')},fallback);
+    }else fallback();
+    function fallback(){
+      var r=document.createRange(); r.selectNodeContents(pre); var sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      try{document.execCommand('copy')?toast('Copied'):toast('Text selected. Press copy.')}catch(e){toast('Text selected. Press copy.')}
+    }
+  }
+  fill();
+  openSheet('Share list',h('div',{class:'stack'},seg,pre,
+    h('div',{class:'actions listctrl'},
+      navigator.share?h('button',{class:'btn primary',type:'button',text:'Share',onclick:function(){navigator.share({title:'Skoon Huis',text:pre.textContent}).catch(function(){})}}):null,
+      h('button',{class:navigator.share?'btn ghost':'btn primary',type:'button',text:'Copy',onclick:copy}),
+      h('button',{class:'btn ghost',type:'button',text:'Print',onclick:function(){window.print()}}))));
+}
+
+/* ---------- clear (admin) ---------- */
+async function deleteAll(names,onStep){
+  var refs=[];
+  for(var i=0;i<names.length;i++){
+    var snap=await db.collection(names[i]).get();
+    snap.docs.forEach(function(d){refs.push(names[i]+'/'+d.id)});
+  }
+  for(var j=0;j<refs.length;j+=25){
+    await Promise.all(refs.slice(j,j+25).map(function(p){return db.doc(p).delete()}));
+    if(onStep) onStep(Math.min(j+25,refs.length),refs.length);
+  }
+  return refs.length;
+}
+function confirmSheet(title,lines,word,names,doneMsg){
+  if(!needAdmin()) return;
+  var input=h('input',{id:'cf-word',type:'text',autocomplete:'off',autocapitalize:'characters',placeholder:'Type '+word});
+  var go=h('button',{class:'btn danger',type:'button',disabled:true,text:title});
+  input.addEventListener('input',function(){go.disabled=input.value.trim().toUpperCase()!==word});
+  go.addEventListener('click',async function(){
+    if(input.value.trim().toUpperCase()!==word) return;
+    go.disabled=true; go.textContent='Working\u2026';
+    var ok=await save(function(){return deleteAll(names,function(n,t){go.textContent='Deleting '+n+' of '+t+'\u2026'})});
+    if(ok){closeSheet();toast(doneMsg)}else{go.textContent=title;go.disabled=false}
+  });
+  openSheet(title,h('div',{class:'stack'},lines.map(function(l){return h('p',{class:'note',text:l})}),
+    field('To confirm, type '+word,input),
+    h('div',{class:'actions'},h('button',{class:'btn ghost',type:'button',onclick:closeSheet,text:'Cancel'}),go)));
+}
+function manReset(){
+  var panel=function(title,text,btn,fn){return h('div',{class:'panel',style:'max-width:none'},h('h2',{text:title}),h('p',{text:text}),h('button',{class:'btn danger',type:'button',onclick:fn,text:btn}))};
+  return h('div',{class:'stack'},
+    panel('Clear all ticks','Un-ticks every job and removes any hand-overs. Rooms, tasks and people stay. Good for starting a fresh week.','Clear all ticks',function(){
+      confirmSheet('Clear all ticks',['Every ticked job and hand-over will be removed for everyone.','Rooms, tasks and people stay.'],'CLEAR',['marks'],'All ticks cleared.')}),
+    panel('Delete rooms and tasks','Removes every room, every task and all ticks, so you can build the house again from scratch. People and the passcode stay.','Delete rooms and tasks',function(){
+      confirmSheet('Delete rooms and tasks',['This deletes '+S.rooms.length+' room'+(S.rooms.length===1?'':'s')+' and '+S.tasks.length+' task'+(S.tasks.length===1?'':'s')+', plus all ticks, for everyone.','It cannot be undone.'],'DELETE',['marks','tasks','rooms'],'The house is cleared.')}));
 }
 
 /* ---------- first-time setup ---------- */
@@ -630,8 +804,11 @@ async function loadExample(){
 function renderTabs(show){
   var nav=$('.tabs'); nav.hidden=!show;
   var t=$('#tabs'); t.replaceChildren();
+  var todayCount=0;
+  if(show&&S.tasks.length&&person(me)) todayCount=instances().filter(function(i){var a=assigneeOf(i);return !isDone(i)&&i.due<=TODAY&&(!a||a===me)}).length;
   [['today','Today',ICONS.today],['rooms','Rooms',ICONS.rooms],['manage','Manage',unlocked()?ICONS.unlock:ICONS.lock]].forEach(function(x){
-    var b=h('button',{type:'button',onclick:function(){S.tab=x[0];store('skoon.tab',x[0]);render();window.scrollTo(0,0)}},h('span',{html:x[2]}),x[1]);
+    var b=h('button',{type:'button',onclick:function(){S.tab=x[0];S.animate=true;store('skoon.tab',x[0]);render();window.scrollTo(0,0)}},
+      h('span',{class:'ti',html:x[2]},x[0]==='today'&&todayCount?h('em',{class:'badge',text:String(todayCount)}):null),x[1]);
     if(S.tab===x[0]) b.setAttribute('aria-current','page');
     t.append(b);
   });
@@ -656,10 +833,12 @@ function render(){
   if(S.adminUntil&&Date.now()>=S.adminUntil) S.adminUntil=0;
   renderTabs(true);renderMe();
   var v=S.tab==='rooms'?viewRooms():S.tab==='manage'?viewManage():viewToday();
-  set(S.readOnly?h('div',{class:'banner',text:'You can view the rota but not change it. '}):null,v);
+  set(v);
+  main.classList.toggle('enter',!!S.animate); S.animate=false;
 }
 
 async function start(){
+  applyTheme(store('skoon.theme')||'auto'); S.animate=true;
   me=store('skoon.me')||null; S.scope=store('skoon.scope')||'mine'; S.group=store('skoon.group')==='room'?'room':'time'; S.roomFilter=store('skoon.roomFilter')||''; S.tab=store('skoon.tab')||'today';
   if(S.tab==='tasks'||S.tab==='people') S.tab='manage';
   $('#me-btn').addEventListener('click',meSheet);
