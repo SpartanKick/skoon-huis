@@ -188,3 +188,12 @@ html,body{margin:0}
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 body{min-height:100vh}
 [hidden]{display:none!important}
+
+/* Keep forms inside the screen: grid children may shrink, inputs never exceed their box */
+.stack,.panel,.sheet{grid-template-columns:minmax(0,1fr)}
+.panel{width:100%}
+.panel>*,.stack>*,.sheet>*,.field{min-width:0}
+input,select,textarea{max-width:100%}
+.code{width:100%;min-width:0}
+.field input.code{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+.code::placeholder{letter-spacing:.2em;font-size:1rem}
