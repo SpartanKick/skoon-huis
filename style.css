@@ -367,3 +367,41 @@ main>.stack:not(.today):not(.wide){max-width:760px;width:100%;margin-inline:auto
 .chip-pick{border:1.5px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 14px;min-height:40px;font-weight:600;font-size:.88rem}
 .chip-pick[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .ftag{background:var(--surface-2);border-radius:999px;padding:1px 9px;font-size:.76rem;font-weight:600;color:var(--ink)}
+
+/* ---------- house map ---------- */
+.mapcard{background:var(--surface);border-radius:22px;box-shadow:var(--shadow);overflow:hidden}
+.mapstage{position:relative}
+.mapsvg{display:block;width:100%;height:min(64vh,clamp(320px,95vw,620px));min-height:320px;touch-action:none;user-select:none;-webkit-user-select:none;background:var(--surface);cursor:grab}
+.mapsvg .grid line{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.mapsvg .mp-room .a{fill-opacity:.2;vector-effect:non-scaling-stroke}
+.mapsvg .mp-room .lbl{fill:var(--ink);font-family:var(--display);font-weight:800;pointer-events:none}
+.mapsvg .mp-room .lbl2{fill:var(--muted);font-weight:600;pointer-events:none}
+.mapsvg .badge{fill:var(--bad)}
+.mapsvg .badget{fill:#fff;font-weight:800;pointer-events:none}
+.mapsvg .mp-furn .a{fill:var(--surface-2);stroke:var(--muted);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.mapsvg .mp-furn .a.todo{stroke:var(--bad);stroke-width:2.5}
+.mapsvg .mp-furn .lbl{fill:var(--ink);font-weight:600;pointer-events:none}
+.mapsvg .mp-wall .a{fill:var(--ink)}
+.mapsvg .mp-window .a{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.mapsvg .mp-door .gap{fill:var(--surface)}
+.mapsvg .mp-door .leaf{fill:none;stroke:var(--muted);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.mapsvg .sel .a{stroke:var(--accent);stroke-width:3;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.mapsvg .mp-handle .dot{fill:var(--accent);stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke}
+.mapsvg .mp-handle{cursor:nwse-resize}
+.mapzoom{position:absolute;right:10px;top:10px;display:grid;gap:6px}
+.mapzoom button{width:40px;height:40px;border-radius:12px;border:0;background:var(--glass);backdrop-filter:blur(8px);color:var(--ink);font-size:1.3rem;font-weight:700;box-shadow:var(--shadow)}
+.mapempty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;pointer-events:none}
+.mapempty[hidden]{display:none}
+.mapempty h3{font-family:var(--display);font-size:1.4rem}
+.mapempty p{color:var(--muted);max-width:30ch;margin:6px auto 0}
+.maptb{display:grid;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.maptb .tbrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.maptb .chip-btn{background:var(--surface-2)}
+.maptb .chip-btn.on{background:var(--accent-soft);color:var(--accent-ink)}
+.maptb .chip-btn.bad{background:var(--bad-soft);color:var(--bad)}
+.maptb .btn.sm{min-height:38px;padding:7px 16px;margin-left:auto}
+.maptb .hint{margin:0;color:var(--muted);font-size:.85rem}
+.maptb .legend{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.88rem;flex-wrap:wrap;margin-right:auto}
+.maptb .legend i{width:12px;height:12px;border-radius:4px;display:inline-block;border:2.5px solid var(--good)}
+.maptb .legend i.late{border-color:var(--bad);margin-left:8px}
+.maptb:has(.legend){display:flex;align-items:center}
