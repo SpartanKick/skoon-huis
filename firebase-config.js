@@ -8,3 +8,7 @@ window.SKOON_FIREBASE = {
   messagingSenderId: "462660143289",
   appId: "1:462660143289:web:9b4300b93a8fdf8c897368"
 };
+
+// The one shared household account (Firebase console > Authentication > Users).
+// Everyone signs in with its password. The Firestore rules only let this account in.
+window.SKOON_HOUSEHOLD_EMAIL = "household@skoon-huis.firebaseapp.com";

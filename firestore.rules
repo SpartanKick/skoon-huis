@@ -1,15 +1,20 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // No sign-in is used, so anyone who has the app link can read and write the household's data.
-    // These rules only allow the collections the app uses, and cap the size of what can be written.
+    // Only the shared household account may read or write. Everyone signs in with the household password,
+    // so the Firebase settings in firebase-config.js are of no use to anyone without that password.
+    function household() {
+      return request.auth != null
+        && request.auth.token.email == 'household@skoon-huis.firebaseapp.com'
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
     function small() { return request.resource.data.keys().size() <= 25; }
 
-    match /rooms/{id}    { allow read: if true; allow create, update: if small(); allow delete: if true; }
-    match /tasks/{id}    { allow read: if true; allow create, update: if small(); allow delete: if true; }
-    match /people/{id}   { allow read: if true; allow create, update: if small(); allow delete: if true; }
-    match /marks/{id}    { allow read: if true; allow create, update: if small(); allow delete: if true; }
-    match /shopping/{id} { allow read: if true; allow create, update: if small(); allow delete: if true; }
-    match /config/{id}   { allow read: if true; allow create, update: if small(); allow delete: if false; }
+    match /rooms/{id}    { allow read, delete: if household(); allow create, update: if household() && small(); }
+    match /tasks/{id}    { allow read, delete: if household(); allow create, update: if household() && small(); }
+    match /people/{id}   { allow read, delete: if household(); allow create, update: if household() && small(); }
+    match /marks/{id}    { allow read, delete: if household(); allow create, update: if household() && small(); }
+    match /shopping/{id} { allow read, delete: if household(); allow create, update: if household() && small(); }
+    match /config/{id}   { allow read: if household(); allow create, update: if household() && small(); allow delete: if false; }
   }
 }

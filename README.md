@@ -1,7 +1,7 @@
 # Skoon Huis
 
 A shared household cleaning rota. Rooms (flooring, furniture), daily/weekly/monthly tasks, take-overs, admin passcode.
-No sign-in for anyone. It runs on GitHub Pages and stores data in Firebase Firestore.
+Each phone signs in once with one shared household password. It runs on GitHub Pages and stores data in Firebase Firestore.
 
 ## 1. Firebase (about 10 minutes)
 
@@ -10,6 +10,18 @@ No sign-in for anyone. It runs on GitHub Pages and stores data in Firebase Fires
 3. Open the **Rules** tab, replace everything with the contents of `firestore.rules`, and click **Publish**.
 4. Click the gear > **Project settings**. Under **Your apps** click the web icon `</>`, register an app called `skoon-huis` (no Firebase Hosting), and copy the `firebaseConfig` values.
 5. Paste them into `firebase-config.js` in place of the `PASTE_...` values.
+
+### Household sign-in
+
+1. **Build > Authentication > Get started**. Under **Sign-in method**, turn on **Email/Password** (leave "Email link" off).
+2. Open the **Users** tab and click **Add user**. Email: `household@skoon-huis.firebaseapp.com`. Password: pick a strong household password (at least 10 characters). Add this user before publishing the site, so nobody else can claim that address.
+3. Publish `firestore.rules` (step 3 above) only once everyone's phone is signed in, or the app stops loading on phones that have not signed in yet.
+
+### Lock the API key to your site
+
+Google Cloud console > **APIs & Services > Credentials** > the "Browser key (auto created by Firebase)".
+- **Application restrictions:** Websites. Add `https://YOUR-USERNAME.github.io/*` (and `http://localhost/*` if you test locally).
+- **API restrictions:** Restrict key. Tick Cloud Firestore API, Identity Toolkit API and Token Service API.
 
 ## 2. GitHub Pages
 
@@ -29,7 +41,9 @@ Whenever `firestore.rules` changes (for example when a new feature adds a collec
 
 ## Good to know
 
-- The Firebase settings in `firebase-config.js` are public by design. Security comes from the rules, not from hiding them.
-- Nobody signs in, so anyone with the link can read and change the rota. The admin passcode keeps people from changing rooms, tasks and people by accident. It is not strong security. Do not share the link publicly.
+- The Firebase settings in `firebase-config.js` are public by design. Security comes from the rules and the household password, not from hiding them. If GitHub flags the key, close that alert as "Won't fix" once the key is restricted.
+- Anyone with the household password can read and change the rota. The admin passcode keeps people from changing rooms, tasks and people by accident.
+- To change the household password: in Firebase console > Authentication > Users, delete the household user, add it again with the new password, then sign each phone in again.
+- A phone can be signed out from the name menu at the top right.
 - Forgot the passcode? In the Firebase console open Firestore, delete the document `config/admin`, then open the app and set a new one.
 - Ticks older than 45 days are not loaded, so the app stays fast.

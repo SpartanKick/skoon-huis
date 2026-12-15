@@ -2,8 +2,8 @@
 (function(){
 'use strict';
 var $=function(s){return document.querySelector(s)};
-var db=null, me=null;
-var S={shopping:[],shopError:false,rooms:[],tasks:[],people:[],marks:[],config:null,tab:'today',scope:'mine',group:'time',roomFilter:'',manage:'tasks',ready:{},readOnly:false,dbMissing:false,needConfig:false,slow:false,adminUntil:0,fails:0,lockedUntil:0};
+var db=null, auth=null, me=null;
+var S={shopping:[],shopError:false,rooms:[],tasks:[],people:[],marks:[],config:null,tab:'today',scope:'mine',group:'time',roomFilter:'',manage:'tasks',ready:{},readOnly:false,dbMissing:false,needConfig:false,needSignIn:false,slow:false,adminUntil:0,fails:0,lockedUntil:0};
 var ADMIN_MIN=20;
 var WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 var PALETTE=['#E4572E','#2E86AB','#6B9A2F','#9B5DE5','#F2A541','#16A085','#D64B8A','#5C6B73'];
@@ -244,7 +244,8 @@ function meSheet(){
   var p=person(me); if(!p) return;
   var list=h('div',{class:'pick'},
     h('button',{type:'button',onclick:function(){closeSheet();me=null;S.adminUntil=0;store('skoon.me','');render()}},avatar(p),h('span',{text:'Not '+p.name+'? Switch person'})),
-    unlocked()?h('button',{type:'button',onclick:function(){S.adminUntil=0;closeSheet();render()},html:'<span style="width:26px;text-align:center">🔒</span><span>Lock admin tools</span>'}):null);
+    unlocked()?h('button',{type:'button',onclick:function(){S.adminUntil=0;closeSheet();render()},html:'<span style="width:26px;text-align:center">🔒</span><span>Lock admin tools</span>'}):null,
+    auth?h('button',{type:'button',onclick:function(){closeSheet();auth.signOut().then(function(){location.reload()})},html:'<span style="width:26px;text-align:center">🚪</span><span>Sign this phone out of the household</span>'}):null);
   var cur=store('skoon.theme')||'auto';
   var theme=h('fieldset',{class:'field'},h('legend',{text:'Appearance'}),h('div',{class:'seg'},[['auto','Auto'],['light','Light'],['dark','Dark']].map(function(o){
     return h('label',{},h('input',{type:'radio',name:'theme',value:o[0],checked:o[0]===cur,onchange:function(){store('skoon.theme',o[0]);applyTheme(o[0]);renderTheme()}}),h('span',{text:o[1]}));
@@ -917,6 +918,27 @@ function manReset(){
 }
 
 /* ---------- first-time setup ---------- */
+function householdEmail(){return window.SKOON_HOUSEHOLD_EMAIL||''}
+function viewSignIn(){
+  var pw=h('input',{id:'si-pw',type:'password',autocomplete:'current-password',placeholder:'Household password'});
+  var err=h('div',{class:'err',role:'alert'}), btn=h('button',{class:'btn primary',type:'submit',text:'Open the house'});
+  return h('form',{class:'panel',onsubmit:async function(e){
+    e.preventDefault(); err.textContent='';
+    if(!pw.value){err.textContent='Type the household password.';return}
+    btn.disabled=true;
+    try{await auth.signInWithEmailAndPassword(householdEmail(),pw.value)}
+    catch(x){
+      var c=x&&x.code||'';
+      err.textContent=c==='auth/too-many-requests'?'Too many tries. Wait a few minutes, then try again.':c==='auth/network-request-failed'?'No connection. Check the internet and try again.':'That password is not right.';
+      btn.disabled=false;
+    }
+  }},
+    h('div',{class:'art',html:ART}),
+    h('h2',{text:'Household password'}),
+    h('p',{text:'Type it once on this phone. It stays signed in until someone signs it out.'}),
+    field('Password',pw),err,btn);
+}
+
 function viewSetup(){
   var name=h('input',{id:'su-name',type:'text',maxlength:30,placeholder:'Your first name',autocomplete:'off'});
   var a=codeInput('su-a','Passcode'), b=codeInput('su-b','Repeat'), err=h('div',{class:'err',role:'alert'});
@@ -991,6 +1013,7 @@ function render(){
   var main=$('#main');
   var set=function(){main.replaceChildren.apply(main,Array.prototype.slice.call(arguments).filter(Boolean))};
   if(S.needConfig){renderTabs(false);renderMe();set(h('div',{class:'empty'},h('h3',{text:'Database not connected yet'}),h('p',{text:'Paste your Firebase settings into firebase-config.js, then reload. The README has the steps.'})));return}
+  if(S.needSignIn){renderTabs(false);renderMe();set(viewSignIn());return}
   if(S.dbMissing){renderTabs(false);renderMe();set(h('div',{class:'empty'},h('h3',{text:'Cannot reach the database'}),h('p',{text:'Check the internet connection and the Firebase settings, then reload.'})));return}
   if(!['rooms','tasks','people','marks','config'].every(function(k){return S.ready[k]})){
     renderTabs(false);renderMe();set(S.slow?h('p',{class:'note',text:'The shared list cannot be reached yet. It will appear as soon as the connection is back.'}):h('div',{class:'stack','aria-label':'Loading'},h('div',{class:'skel hero-s'}),h('div',{class:'skel row-s'}),h('div',{class:'skel row-s'}),h('div',{class:'skel row-s'})));return;
@@ -1018,6 +1041,17 @@ async function start(){
     try{Promise.resolve(db.enablePersistence&&db.enablePersistence({synchronizeTabs:true})).catch(function(){})}catch(e){}
   }catch(e){db=null}
   if(!db){S.dbMissing=true;render();return}
+  if(!householdEmail()||!firebase.auth){S.needConfig=true;render();return}
+  auth=firebase.auth(); var listening=false;
+  auth.onAuthStateChanged(function(u){
+    var signedIn=!!u&&u.email===householdEmail();
+    if(u&&!signedIn){auth.signOut();return}
+    S.needSignIn=!signedIn; render();
+    if(signedIn&&!listening){listening=true;listen()}
+  });
+}
+
+function listen(){
   var timer=setTimeout(function(){S.slow=true;render()},10000);
   function ok(key){S.ready[key]=true;clearTimeout(timer);S.slow=false}
   function fail(){S.slow=true;render()}
