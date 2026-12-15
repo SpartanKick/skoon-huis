@@ -3,7 +3,7 @@
 'use strict';
 var $=function(s){return document.querySelector(s)};
 var db=null, me=null;
-var S={shopping:[],shopError:false,rooms:[],tasks:[],people:[],marks:[],config:null,tab:'today',scope:'mine',group:'time',roomFilter:'',manage:'tasks',ready:{},readOnly:false,dbMissing:false,needConfig:false,slow:false,adminUntil:0,fails:0,lockedUntil:0};
+var S={mapData:null,roomsMode:'list',shopping:[],shopError:false,rooms:[],tasks:[],people:[],marks:[],config:null,tab:'today',scope:'mine',group:'time',roomFilter:'',manage:'tasks',ready:{},readOnly:false,dbMissing:false,needConfig:false,slow:false,adminUntil:0,fails:0,lockedUntil:0};
 var ADMIN_MIN=20;
 var WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 var PALETTE=['#E4572E','#2E86AB','#6B9A2F','#9B5DE5','#F2A541','#16A085','#D64B8A','#5C6B73'];
@@ -608,9 +608,13 @@ function emptyHouse(){
     h('p',{text:'Add your rooms, then the daily, weekly and monthly jobs. Or fill in an example house and change it to match yours.'}),
     h('div',{class:'btnrow'},go,ex));
 }
+function mapCtx(){return {h:h,S:S,db:db,save:save,toast:toast,openSheet:openSheet,closeSheet:closeSheet,field:field,room:room,roomColor:roomColor,instances:instances,isDone:isDone,dueText:dueText,detailSheet:detailSheet,unlocked:unlocked,needAdmin:needAdmin,isAdmin:isAdminPerson,floorInfo:floorInfo,today:function(){return TODAY}}}
 function viewRooms(){
   var root=h('div',{class:'stack wide'}), adm=unlocked(), grid=h('div',{class:'rgrid'});
-  ap(root,h('div',{class:'pagehead'},h('h2',{text:'Rooms'}),adm?h('button',{class:'btn primary',type:'button',onclick:function(){roomSheet(null)},text:'Add room'}):null));
+  var mode=window.SkoonMap&&S.roomsMode==='map'?'map':'list';
+  var tog=window.SkoonMap?h('div',{class:'chips',role:'group','aria-label':'View'},['list','map'].map(function(m){return h('button',{class:'chip-btn',type:'button','aria-pressed':mode===m?'true':'false',onclick:function(){S.roomsMode=m;store('skoon.roomsMode',m);render()},text:m==='list'?'List':'Map'})})):null;
+  ap(root,h('div',{class:'pagehead'},h('h2',{text:'Rooms'}),tog,(adm&&mode==='list')?h('button',{class:'btn primary',type:'button',onclick:function(){roomSheet(null)},text:'Add room'}):null));
+  if(mode==='map'){ap(root,window.SkoonMap.view(mapCtx()));return root}
   if(!S.rooms.length) ap(root,h('div',{class:'empty'},h('h3',{text:'No rooms yet'}),h('p',{text:adm?'Add each room with its flooring and main furniture.':'An admin can add the rooms from Manage.'})));
   var openNow=instances().filter(function(i){return !isDone(i)&&i.due<=TODAY});
   S.rooms.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)||a.name.localeCompare(b.name)}).forEach(function(r){
@@ -987,6 +991,7 @@ function renderMe(){
   b.setAttribute('aria-label','Signed in as '+p.name+'. Switch person');
 }
 function render(){
+  if(S.tab==='rooms'&&S.roomsMode==='map'&&window.SkoonMap&&window.SkoonMap.busy()) return;
   var d=dayStart(new Date()); if(+d!==+TODAY) TODAY=d;
   var main=$('#main');
   var set=function(){main.replaceChildren.apply(main,Array.prototype.slice.call(arguments).filter(Boolean))};
@@ -1007,7 +1012,7 @@ function render(){
 async function start(){
   applyTheme(store('skoon.theme')||'auto'); S.animate=true; renderTheme();
   var tb=$('#theme-btn'); if(tb) tb.addEventListener('click',cycleTheme);
-  me=store('skoon.me')||null; S.scope=store('skoon.scope')||'mine'; S.group=store('skoon.group')==='room'?'room':'time'; S.roomFilter=store('skoon.roomFilter')||''; S.tab=store('skoon.tab')||'today';
+  me=store('skoon.me')||null; S.scope=store('skoon.scope')||'mine'; S.group=store('skoon.group')==='room'?'room':'time'; S.roomFilter=store('skoon.roomFilter')||''; S.tab=store('skoon.tab')||'today'; S.roomsMode=store('skoon.roomsMode')==='map'?'map':'list';
   if(S.tab==='tasks'||S.tab==='people') S.tab='manage';
   $('#me-btn').addEventListener('click',meSheet);
   render();
@@ -1030,6 +1035,7 @@ async function start(){
   db.collection('shopping').onSnapshot(function(snap){
     S.shopping=snap.docs.map(function(d){return Object.assign({id:d.id},d.data())});S.shopError=false;render();
   },function(){S.shopError=true;render()});
+  db.doc('config/map').onSnapshot(function(snap){S.mapData=snap.exists?snap.data():null;render()},function(){});
   db.doc('config/admin').onSnapshot(function(snap){S.config=snap.exists?snap.data():null;ok('config');render()},fail);
   document.addEventListener('visibilitychange',function(){if(!document.hidden) render()});
   setInterval(function(){
