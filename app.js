@@ -1043,5 +1043,5 @@ async function start(){
     if((expired||+dayStart(new Date())!==+TODAY)&&!sheet) render();
   },30000);
 }
-start();
+Promise.resolve(window.SKOON_LOCAL_READY).then(start);
 })();
